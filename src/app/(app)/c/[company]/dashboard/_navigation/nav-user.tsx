@@ -47,10 +47,23 @@ export function NavUser({
     const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || ""
 
     const handleLogout = async () => {
+        try {
+            localStorage.removeItem("gharsetu_active_agent")
+            localStorage.removeItem("sg-user")
+            document.cookie = "gharsetu_agent=; path=/; max-age=0"
+        } catch {}
         await logoutStaff()
-        router.push(`/${companySlug}/login`)
+        router.push(`/c/${companySlug}/login`)
         router.refresh()
     }
+
+    const initials = (user.name || "Agent")
+        .split(" ")
+        .filter(Boolean)
+        .map((n) => n[0])
+        .join("")
+        .toUpperCase()
+        .slice(0, 2) || "AG"
 
     return (
         <SidebarMenu>
@@ -63,7 +76,7 @@ export function NavUser({
                         >
                             <Avatar className="h-8 w-8 rounded-lg">
                                 <AvatarImage src={user.avatar} alt={user.name} />
-                                <AvatarFallback className="rounded-lg">CN</AvatarFallback>
+                                <AvatarFallback className="rounded-lg bg-[#0F766E] text-white font-bold text-xs">{initials}</AvatarFallback>
                             </Avatar>
                             <div className="grid flex-1 text-left text-sm leading-tight">
                                 <span className="truncate font-medium">{user.name}</span>
@@ -82,7 +95,7 @@ export function NavUser({
                             <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                                 <Avatar className="h-8 w-8 rounded-lg">
                                     <AvatarImage src={user.avatar} alt={user.name} />
-                                    <AvatarFallback className="rounded-lg">CN</AvatarFallback>
+                                    <AvatarFallback className="rounded-lg bg-[#0F766E] text-white font-bold text-xs">{initials}</AvatarFallback>
                                 </Avatar>
                                 <div className="grid flex-1 text-left text-sm leading-tight">
                                     <span className="truncate font-medium">{user.name}</span>
@@ -107,8 +120,11 @@ export function NavUser({
                                 <CreditCard />
                                 Billing
                             </DropdownMenuItem>
-                            <DropdownMenuItem>
-                                <Bell />
+                            <DropdownMenuItem
+                                onClick={() => router.push(`/c/${companySlug}/dashboard/notifications`)}
+                                className="cursor-pointer"
+                            >
+                                <Bell className="size-4 mr-2" />
                                 Notifications
                             </DropdownMenuItem>
                         </DropdownMenuGroup>

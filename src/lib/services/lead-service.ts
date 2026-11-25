@@ -139,7 +139,7 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
     source: "Website",
     assignedAgent: "Sameer Khan",
     assignedAgentId: "agent-sameer",
-    status: inquiryType === "visit" ? "Site visit" : "New",
+    status: inquiryType === "visit" ? "Site visit scheduled" : "New",
     score: inquiryType === "visit" ? 90 : 80,
     heat: "Hot",
     scoreReason:
@@ -155,13 +155,15 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
     activities: [
       {
         id: `act-${now}`,
-        type: inquiryType === "visit" ? "visit" : "form",
+        leadId: `lead-${now}`,
+        type: inquiryType === "visit" ? "site_visit" : "form",
         title:
           inquiryType === "visit"
             ? `Site visit booked: ${propertyTitle}`
             : `Callback requested: ${propertyTitle}`,
         description: combinedNotes,
         timestamp: `Today, ${timestampStr}`,
+        createdAt: new Date().toISOString(),
         operator: "Website Portal",
       },
     ],

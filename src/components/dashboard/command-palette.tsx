@@ -4,6 +4,7 @@ import * as React from "react"
 import { useRouter, useParams } from "next/navigation"
 import {
   BadgePercent,
+  Bell,
   Building2,
   CalendarCheck,
   Coins,
@@ -86,8 +87,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const quickPages = [
     { title: "Dashboard Overview", url: `/c/${companySlug}/dashboard`, icon: LayoutDashboard },
     { title: "Leads & Kanban Pipeline", url: `/c/${companySlug}/dashboard/leads`, icon: Users },
-    { title: "Property Catalog", url: `/c/${companySlug}/dashboard/properties`, icon: Building2 },
     { title: "Agent Follow-up Tracker", url: `/c/${companySlug}/dashboard/follow-ups`, icon: ListTodo },
+    { title: "Notification Center", url: `/c/${companySlug}/dashboard/notifications`, icon: Bell },
+    { title: "Property Catalog", url: `/c/${companySlug}/dashboard/properties`, icon: Building2 },
     { title: "Site Visits Route Planner", url: `/c/${companySlug}/dashboard/site-visits`, icon: CalendarCheck },
     { title: "Loan & EMI Calculator", url: `/c/${companySlug}/dashboard/loan-emi`, icon: BadgePercent },
   ].filter((p) => !query || p.title.toLowerCase().includes(query.toLowerCase()))

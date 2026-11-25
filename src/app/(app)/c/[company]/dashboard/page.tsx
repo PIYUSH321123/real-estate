@@ -4,45 +4,25 @@ import * as React from "react"
 import { useParams, useRouter } from "next/navigation"
 import {
   AlertCircle,
-  ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  BadgePercent,
-  BarChart3,
   Bell,
   Building2,
-  Calendar,
   CalendarCheck,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock,
-  ExternalLink,
-  Eye,
-  FileText,
-  Filter,
   Flame,
   Info,
   Layers,
-  MapPin,
   MessageSquare,
-  MoreVertical,
   Navigation,
   Phone,
   Plus,
-  RefreshCw,
   Search,
-  Send,
-  Share2,
-  Shield,
-  Smartphone,
-  Sparkles,
-  TrendingDown,
-  TrendingUp,
-  User,
   Users,
   X,
-  Zap,
 } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
@@ -63,7 +43,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
 import {
   Tooltip,
@@ -80,17 +59,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { gharsetuStore } from "@/lib/mock/store"
-import { INITIAL_PROPERTIES, INITIAL_SITE_VISITS } from "@/lib/mock/gharsetu"
-import { FollowUpTask, Lead, LeadSource, SiteVisit } from "@/types/real-estate"
+import { useGharsetuStore, gharsetuStore } from "@/hooks/use-gharsetu-store"
+import { MetricsService } from "@/lib/services/metrics-service"
+import { useActiveAgent, useAgentList } from "@/hooks/use-active-agent"
+import { GHARSETU_USER } from "@/lib/mock/gharsetu"
+import { Lead, LeadSource } from "@/types/real-estate"
 import { CommandPalette } from "@/components/dashboard/command-palette"
 import { LeadSidePanel } from "@/components/dashboard/lead-side-panel"
 import { toast } from "sonner"
+
+function getRelativeTimeString(dateStr?: string): string {
+  if (!dateStr) return "Just now"
+  try {
+    const diffMs = Date.now() - new Date(dateStr).getTime()
+    const diffMins = Math.floor(diffMs / 60000)
+    if (diffMins < 1) return "Just now"
+    if (diffMins < 60) return `${diffMins}m ago`
+    const diffHours = Math.floor(diffMins / 60)
+    if (diffHours < 24) return `${diffHours}h ago`
+    const diffDays = Math.floor(diffHours / 24)
+    return `${diffDays}d ago`
+  } catch {
+    return "Recently"
+  }
+}
 
 export default function DashboardPage() {
   const params = useParams()
   const router = useRouter()
   const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || "demo"
+
+  // Active logged-in agent session
+  const activeAgent = useActiveAgent()
+  const agents = useAgentList()
 
   // Role toggle: Agent View vs Owner / Manager View
   const [activeRole, setActiveRole] = React.useState<"agent" | "owner">("agent")
@@ -101,25 +102,21 @@ export default function DashboardPage() {
   // Alert strip dismiss
   const [showAlert, setShowAlert] = React.useState(true)
 
-  // Live CRM store states (leads, site visits, follow-ups)
-  const [leads, setLeads] = React.useState<Lead[]>(() => [...gharsetuStore.leads])
-  const [siteVisits, setSiteVisits] = React.useState<SiteVisit[]>(() => [...gharsetuStore.siteVisits])
-  const [followUps, setFollowUps] = React.useState<FollowUpTask[]>(() => [...gharsetuStore.followUps])
+  // Live CRM store states via React 19 safe useGharsetuStore
+  const { leads, siteVisits, followUps, deals, notifications, store } = useGharsetuStore()
   const [selectedTasks, setSelectedTasks] = React.useState<Record<string, boolean>>({})
 
   React.useEffect(() => {
-    gharsetuStore.hydrateFromStorage()
-    setLeads([...gharsetuStore.leads])
-    setSiteVisits([...gharsetuStore.siteVisits])
-    setFollowUps([...gharsetuStore.followUps])
-    const unsub = gharsetuStore.subscribe(() => {
-      setLeads([...gharsetuStore.leads])
-      setSiteVisits([...gharsetuStore.siteVisits])
-      setFollowUps([...gharsetuStore.followUps])
-    })
-    gharsetuStore.syncFromServer()
-    return unsub
-  }, [])
+    store.syncFromServer()
+  }, [store])
+
+  const overdueFollowUpsCount = React.useMemo(() => {
+    return followUps.filter((t) => t.status === "Overdue").length
+  }, [followUps])
+
+  const unreadNotifications = React.useMemo(() => {
+    return notifications.filter((n) => !n.isRead)
+  }, [notifications])
 
   // Command palette & Lead side panel state
   const [commandPaletteOpen, setCommandPaletteOpen] = React.useState(false)
@@ -128,7 +125,6 @@ export default function DashboardPage() {
 
   // Quick Action Dialogs
   const [addLeadOpen, setAddLeadOpen] = React.useState(false)
-  const [addVisitOpen, setAddVisitOpen] = React.useState(false)
 
   // Form states for new lead
   const [leadName, setLeadName] = React.useState("")
@@ -137,6 +133,7 @@ export default function DashboardPage() {
   const [leadLocality, setLeadLocality] = React.useState("Baner")
   const [leadBudget, setLeadBudget] = React.useState("₹1.4 Cr")
   const [leadSource, setLeadSource] = React.useState<LeadSource>("Facebook Ad")
+  const [leadAssignedAgent, setLeadAssignedAgent] = React.useState("")
 
   // Compare overlay toggle in chart
   const [showCompare, setShowCompare] = React.useState(false)
@@ -157,13 +154,14 @@ export default function DashboardPage() {
       city: "Pune",
       budgetDisplay: leadBudget,
       source: leadSource,
-      assignedAgent: activeRole === "agent" ? "Sameer Khan" : "Anita Rao",
+      assignedAgent: leadAssignedAgent || (activeRole === "agent" ? activeAgent.name : "Anita Rao"),
       status: "New",
       tags: [`${leadLocality} preference`, "Direct enquiry"],
     })
 
     setLeadName("")
     setLeadMobile("")
+    setLeadAssignedAgent("")
     setAddLeadOpen(false)
     toast.success("Lead Created Successfully", {
       description: `${newLead.name} (${newLead.bhk}, ${newLead.locality}) added to pipeline.`,
@@ -204,66 +202,118 @@ export default function DashboardPage() {
   }
 
   const openLeadDrawer = (leadId: string) => {
-    const lead =
-      leads.find((l) => l.id === leadId) ||
-      leads.find((l) => l.id === "lead-3") ||
-      leads[0]
-    setSelectedLeadForPanel(lead)
-    setSidePanelOpen(true)
+    const lead = leads.find((l) => l.id === leadId) || null
+    if (lead) {
+      setSelectedLeadForPanel(lead)
+      setSidePanelOpen(true)
+    }
   }
 
-  // Reactive KPI calculation based on date range, role & live CRM bookings
+  // Centralized unified metrics calculation from MetricsService
+  const metrics = React.useMemo(() => {
+    return MetricsService.computeMetrics(leads, siteVisits, followUps, deals, {
+      period: dateRange,
+      role: activeRole,
+      currentUserName: activeAgent.name,
+    })
+  }, [leads, siteVisits, followUps, deals, dateRange, activeRole, activeAgent.name])
+
   const kpiData = React.useMemo(() => {
-    const multiplier = dateRange === "today" ? 0.3 : dateRange === "30d" ? 3.8 : 1
-    const roleFactor = activeRole === "agent" ? 0.5 : 1
-    const extraLeads = Math.max(0, leads.length - 8)
-    const extraVisits = Math.max(0, siteVisits.length - 3)
-
+    const newLeadsCount = metrics.kpis.newLeads.count ?? 0
+    const siteVisitsCount = metrics.kpis.siteVisits.count ?? 0
+    const activeDeals = metrics.kpis.pipelineValue.activeDeals ?? 0
     return {
-      newLeads: Math.round(24 * multiplier * roleFactor) + extraLeads,
-      leadsDelta: "+25% vs last period",
-      siteVisits: Math.round(11 * multiplier * roleFactor) + extraVisits,
-      visitsDelta: "+18% vs last period",
-      followUpsDue: followUps.length,
-      overdueCount: followUps.filter((t) => t.status === "Overdue").length,
-      pipelineValue: activeRole === "agent" ? "₹ 6.8 Cr" : "₹ 14.2 Cr",
-      pipelineDeals: activeRole === "agent" ? "4 in negotiation" : "9 in negotiation",
-      pipelineDelta: "+8% vs last month",
+      newLeads: newLeadsCount,
+      leadsDelta: newLeadsCount > 0 ? `+${metrics.kpis.newLeads.changePct}% vs last period` : "No new leads",
+      siteVisits: metrics.kpis.siteVisits.todayCount ?? 0,
+      visitsDelta: siteVisitsCount > 0 ? "+18% vs last period" : "0 scheduled",
+      followUpsDue: followUps.filter((t) => t.status === "Due today" || t.status === "Overdue").length,
+      overdueCount: overdueFollowUpsCount,
+      pipelineValue: metrics.kpis.pipelineValue.display || "₹0",
+      pipelineDeals: activeDeals > 0 ? `${activeDeals} in negotiation` : "0 in negotiation",
+      pipelineDelta: activeDeals > 0 ? "+8% vs last month" : "Pipeline ready",
     }
-  }, [dateRange, activeRole, followUps, leads.length, siteVisits.length])
+  }, [metrics, followUps, overdueFollowUpsCount])
 
-  // Sorted follow-ups: Overdue first, then due today
+  // Sorted follow-ups: Filter by active agent when in Agent View, show all in Manager View
   const sortedFollowUps = React.useMemo(() => {
     return [...followUps]
-      .filter((t) => (followUpFilter === "overdue" ? t.status === "Overdue" : true))
+      .filter((t) => {
+        if (activeRole === "agent") {
+          const matchAgent =
+            (t.agentName || "").toLowerCase().trim() === activeAgent.name.toLowerCase().trim() ||
+            (t.agentName || "").toLowerCase().includes(activeAgent.firstName.toLowerCase()) ||
+            !t.agentName
+          if (!matchAgent) return false
+        }
+        return followUpFilter === "overdue" ? t.status === "Overdue" : true
+      })
       .sort((a, b) => {
         if (a.status === "Overdue" && b.status !== "Overdue") return -1
         if (b.status === "Overdue" && a.status !== "Overdue") return 1
         return 0
       })
-  }, [followUps, followUpFilter])
+  }, [followUps, followUpFilter, activeRole, activeAgent.name, activeAgent.firstName])
 
-  // Weekly bar data
-  const weeklyChartData = [
-    { day: "Mon", current: 4, previous: 3 },
-    { day: "Tue", current: 6, previous: 5 },
-    { day: "Wed", current: 5, previous: 4 },
-    { day: "Thu", current: 9, previous: 7 },
-    { day: "Fri", current: 7, previous: 6 },
-    { day: "Sat", current: 11, previous: 8, isToday: true },
-    { day: "Sun", current: 8, previous: 5 },
-  ]
+  // Site visits: Scoped to active agent when in Agent View, show all in Manager View
+  const displaySiteVisits = React.useMemo(() => {
+    if (activeRole === "agent") {
+      return siteVisits.filter(
+        (v) =>
+          (v.agentName || "").toLowerCase().trim() === activeAgent.name.toLowerCase().trim() ||
+          (v.agentName || "").toLowerCase().includes(activeAgent.firstName.toLowerCase()) ||
+          !v.agentName
+      )
+    }
+    return siteVisits
+  }, [siteVisits, activeRole, activeAgent.name, activeAgent.firstName])
 
-  const maxChartVal = 12
+  // Scoped leads: Filter by active agent when in Agent View, show all in Manager View
+  const scopedLeads = React.useMemo(() => {
+    if (activeRole === "agent") {
+      return leads.filter(
+        (l) =>
+          (l.assignedAgent || "").toLowerCase().trim() === activeAgent.name.toLowerCase().trim() ||
+          (l.assignedAgent || "").toLowerCase().includes(activeAgent.firstName.toLowerCase()) ||
+          !l.assignedAgent
+      )
+    }
+    return leads
+  }, [leads, activeRole, activeAgent.name, activeAgent.firstName])
 
-  // Pipeline stages for Funnel Widget
-  const pipelineStages = [
-    { name: "New", count: 8, value: "₹ 5.2 Cr", pct: "100%", color: "bg-[#0F766E]" },
-    { name: "Contacted", count: 6, value: "₹ 3.8 Cr", pct: "75%", color: "bg-[#115e59]" },
-    { name: "Site Visit", count: 5, value: "₹ 4.8 Cr", pct: "62%", color: "bg-[#0d9488]" },
-    { name: "Negotiation", count: 4, value: "₹ 6.2 Cr", pct: "50%", color: "bg-[#14b8a6]" },
-    { name: "Won", count: 3, value: "₹ 2.8 Cr", pct: "37%", color: "bg-[#2dd4bf]" },
-  ]
+  // Weekly bar data from MetricsService
+  const weeklyChartData = metrics.leadsThisWeek
+  const maxChartVal = Math.max(10, ...weeklyChartData.map((d) => Math.max(d.current, d.previous)))
+
+  // Pipeline stages for Funnel Widget (dynamically calculated from active leads)
+  const pipelineStages = React.useMemo(() => {
+    const stageDefs = [
+      { name: "New", matchNames: ["New"], color: "bg-[#0F766E]" },
+      { name: "Contacted", matchNames: ["Contacted"], color: "bg-[#115e59]" },
+      { name: "Site Visit", matchNames: ["Site visit scheduled", "Visited"], color: "bg-[#0d9488]" },
+      { name: "Negotiation", matchNames: ["Negotiation", "Booking"], color: "bg-[#14b8a6]" },
+      { name: "Won", matchNames: ["Won"], color: "bg-[#2dd4bf]" },
+    ]
+    const total = scopedLeads.length
+    return stageDefs.map((def) => {
+      const match = scopedLeads.filter((l) => def.matchNames.includes(l.status))
+      const sum = match.reduce((acc, curr) => acc + (curr.budgetMax || curr.budgetMin || 0), 0)
+      const valStr =
+        sum >= 10000000
+          ? `₹ ${(sum / 10000000).toFixed(1)} Cr`
+          : sum > 0
+          ? `₹ ${Math.round(sum / 100000)} L`
+          : "₹ 0 Cr"
+      const pctStr = total > 0 ? `${Math.round((match.length / total) * 100)}%` : "0%"
+      return {
+        name: def.name,
+        count: match.length,
+        value: valStr,
+        pct: pctStr,
+        color: def.color,
+      }
+    })
+  }, [scopedLeads])
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -284,7 +334,7 @@ export default function DashboardPage() {
                     : "text-[#5B6B65] hover:text-[#14211C]"
                 }`}
               >
-                Agent View (Sameer)
+                Agent View ({activeAgent.firstName})
               </button>
               <button
                 type="button"
@@ -300,7 +350,7 @@ export default function DashboardPage() {
             </div>
 
             <span className="hidden md:inline-block text-xs text-[#5B6B65] border-l border-[#EEF1EF] pl-3">
-              Pune Hub · Baner &amp; Hinjewadi
+              Pune Hub · {activeAgent.territory}
             </span>
           </div>
 
@@ -338,25 +388,122 @@ export default function DashboardPage() {
               ))}
             </div>
 
-            {/* Notifications Bell */}
-            <Tooltip>
-              <TooltipTrigger asChild>
+            {/* Notifications Bell Dropdown */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => router.push(`/c/${companySlug}/dashboard/notifications`)}
                   className="relative p-2 rounded-xl bg-[#F6F7F5] hover:bg-[#EEF1EF] border border-[#E3E7E4] text-[#14211C] transition-colors cursor-pointer"
                   aria-label="View notifications"
                 >
                   <Bell className="size-4 text-[#5B6B65]" />
-                  <span className="absolute -top-1 -right-1 size-4 bg-[#8F2A1D] text-white rounded-full text-[10px] font-bold flex items-center justify-center">
-                    5
-                  </span>
+                  {unreadNotifications.length > 0 && (
+                    <span
+                      suppressHydrationWarning
+                      className="absolute -top-1 -right-1 size-4 bg-[#8F2A1D] text-white rounded-full text-[10px] font-bold flex items-center justify-center animate-pulse"
+                    >
+                      {unreadNotifications.length}
+                    </span>
+                  )}
                 </button>
-              </TooltipTrigger>
-              <TooltipContent className="bg-[#0F2F2A] text-white text-xs">
-                5 urgent notifications (3 buyer replies, 2 overdue payouts)
-              </TooltipContent>
-            </Tooltip>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-80 sm:w-96 rounded-2xl p-2 bg-white border border-[#E3E7E4] shadow-xl z-50">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-[#EEF1EF]">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-[#14211C]">Notifications</span>
+                    {unreadNotifications.length > 0 && (
+                      <span className="bg-[#E3F2EF] text-[#0F766E] text-[11px] font-bold px-2 py-0.5 rounded-full">
+                        {unreadNotifications.length} new
+                      </span>
+                    )}
+                  </div>
+                  {unreadNotifications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        store.markAllNotificationsRead()
+                        toast.success("All notifications marked as read")
+                      }}
+                      className="text-xs font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-[#F6F7F5] py-1">
+                  {notifications.slice(0, 5).map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        store.markNotificationRead(n.id)
+                        if (n.linkUrl) {
+                          const resolved = n.linkUrl.replace("/c/gharsetu/", `/c/${companySlug}/`)
+                          router.push(resolved)
+                        } else {
+                          router.push(`/c/${companySlug}/dashboard/notifications`)
+                        }
+                      }}
+                      className={`p-2.5 rounded-xl flex items-start gap-3 cursor-pointer transition-colors ${
+                        !n.isRead ? "bg-[#F4FAF8] hover:bg-[#EAF5F2]" : "hover:bg-[#F6F7F5]"
+                      }`}
+                    >
+                      <span
+                        className={`mt-0.5 size-7 rounded-full flex items-center justify-center shrink-0 ${
+                          n.severity === "urgent"
+                            ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                            : n.severity === "warning"
+                            ? "bg-[#FEF3C7] text-[#D97706]"
+                            : "bg-[#E3F2EF] text-[#0F766E]"
+                        }`}
+                      >
+                        {n.severity === "urgent" ? (
+                          <AlertCircle className="size-4" />
+                        ) : n.type === "site_visit_reminder" ? (
+                          <CalendarCheck className="size-4" />
+                        ) : n.type === "sla_breach" ? (
+                          <Clock className="size-4" />
+                        ) : (
+                          <Bell className="size-4" />
+                        )}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className={`text-xs truncate ${!n.isRead ? "font-bold text-[#14211C]" : "font-medium text-[#5B6B65]"}`}>
+                            {n.title}
+                          </span>
+                          <span className="text-[10px] text-[#8A9993] shrink-0">
+                            {getRelativeTimeString(n.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#5B6B65] line-clamp-2 mt-0.5 leading-tight">
+                          {n.message}
+                        </p>
+                      </div>
+                      {!n.isRead && (
+                        <span className="size-2 rounded-full bg-[#0F766E] shrink-0 mt-1.5" />
+                      )}
+                    </div>
+                  ))}
+
+                  {notifications.length === 0 && (
+                    <div className="text-center py-6 text-xs text-[#8A9993]">
+                      No notifications yet
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-[#EEF1EF] px-1">
+                  <Button
+                    variant="ghost"
+                    onClick={() => router.push(`/c/${companySlug}/dashboard/notifications`)}
+                    className="w-full justify-center text-xs font-bold text-[#0F766E] hover:bg-[#E3F2EF] rounded-xl h-8 cursor-pointer"
+                  >
+                    View All Notifications →
+                  </Button>
+                </div>
+              </DropdownMenuContent>
+            </DropdownMenu>
 
             {/* Action Dropdown (+ Add) */}
             <DropdownMenu>
@@ -367,37 +514,37 @@ export default function DashboardPage() {
                   <ChevronDown className="size-3.5 opacity-80" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52 rounded-xl p-1.5 bg-white border-[#E3E7E4]">
-                <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-wider text-[#5B6B65] px-2 py-1">
+              <DropdownMenuContent align="end" className="w-56 rounded-xl p-1.5 bg-white border border-[#E3E7E4] shadow-lg">
+                <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-wider text-[#5B6B65] px-2.5 py-1.5">
                   Quick Actions
                 </DropdownMenuLabel>
                 <DropdownMenuItem
                   onClick={() => setAddLeadOpen(true)}
-                  className="text-xs font-semibold rounded-lg cursor-pointer py-2"
+                  className="text-xs font-bold text-[#14211C] data-highlighted:bg-[#E6F4F1] data-highlighted:text-[#0F766E] hover:bg-[#E6F4F1] hover:text-[#0F766E] focus:bg-[#E6F4F1] focus:text-[#0F766E] rounded-lg cursor-pointer py-2.5 px-2.5 transition-colors flex items-center gap-2.5 [&_*]:text-inherit"
                 >
-                  <Users className="size-3.5 mr-2 text-[#0F766E]" />
-                  <span>+ New Lead</span>
+                  <Users className="size-4 text-[#0F766E] shrink-0" />
+                  <span className="font-bold">+ New Lead</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => router.push(`/c/${companySlug}/dashboard/properties`)}
-                  className="text-xs font-semibold rounded-lg cursor-pointer py-2"
+                  className="text-xs font-bold text-[#14211C] data-highlighted:bg-[#E6F4F1] data-highlighted:text-[#0F766E] hover:bg-[#E6F4F1] hover:text-[#0F766E] focus:bg-[#E6F4F1] focus:text-[#0F766E] rounded-lg cursor-pointer py-2.5 px-2.5 transition-colors flex items-center gap-2.5 [&_*]:text-inherit"
                 >
-                  <Building2 className="size-3.5 mr-2 text-[#0F766E]" />
-                  <span>+ New Property</span>
+                  <Building2 className="size-4 text-[#0F766E] shrink-0" />
+                  <span className="font-bold">+ New Property</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => router.push(`/c/${companySlug}/dashboard/site-visits`)}
-                  className="text-xs font-semibold rounded-lg cursor-pointer py-2"
+                  className="text-xs font-bold text-[#14211C] data-highlighted:bg-[#E6F4F1] data-highlighted:text-[#0F766E] hover:bg-[#E6F4F1] hover:text-[#0F766E] focus:bg-[#E6F4F1] focus:text-[#0F766E] rounded-lg cursor-pointer py-2.5 px-2.5 transition-colors flex items-center gap-2.5 [&_*]:text-inherit"
                 >
-                  <CalendarCheck className="size-3.5 mr-2 text-[#0F766E]" />
-                  <span>+ Schedule Site Visit</span>
+                  <CalendarCheck className="size-4 text-[#0F766E] shrink-0" />
+                  <span className="font-bold">+ Schedule Site Visit</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => router.push(`/c/${companySlug}/dashboard/calls`)}
-                  className="text-xs font-semibold rounded-lg cursor-pointer py-2"
+                  className="text-xs font-bold text-[#14211C] data-highlighted:bg-[#E6F4F1] data-highlighted:text-[#0F766E] hover:bg-[#E6F4F1] hover:text-[#0F766E] focus:bg-[#E6F4F1] focus:text-[#0F766E] rounded-lg cursor-pointer py-2.5 px-2.5 transition-colors flex items-center gap-2.5 [&_*]:text-inherit"
                 >
-                  <Phone className="size-3.5 mr-2 text-[#0F766E]" />
-                  <span>+ Log Call Activity</span>
+                  <Phone className="size-4 text-[#0F766E] shrink-0" />
+                  <span className="font-bold">+ Log Call Activity</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -415,10 +562,10 @@ export default function DashboardPage() {
               </span>
               <div>
                 <span className="font-extrabold text-[#8F2A1D]">
-                  {kpiData.overdueCount} follow-ups are overdue.
+                  {kpiData.overdueCount} follow-up{kpiData.overdueCount > 1 ? "s are" : " is"} overdue.
                 </span>
                 <span className="text-[#5B6B65] ml-1.5 hidden sm:inline">
-                  3 hot buyers are awaiting response. Quick callback prevents deal drop-off.
+                  {kpiData.overdueCount} critical client task{kpiData.overdueCount > 1 ? "s" : ""} requiring prompt attention. Quick callback prevents deal drop-off.
                 </span>
               </div>
             </div>
@@ -426,8 +573,8 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={() => setFollowUpFilter("overdue")}
-                className="font-bold text-[#8F2A1D] hover:underline flex items-center gap-1 text-xs"
+                onClick={() => router.push(`/c/${companySlug}/dashboard/follow-ups?filter=overdue`)}
+                className="font-bold text-[#8F2A1D] hover:underline flex items-center gap-1 text-xs cursor-pointer"
               >
                 <span>Review overdue tasks</span>
                 <ArrowRight className="size-3" />
@@ -435,7 +582,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setShowAlert(false)}
-                className="text-[#8F2A1D] hover:bg-[#FBE0DC]/60 p-1 rounded-md transition-colors"
+                className="text-[#8F2A1D] hover:bg-[#FBE0DC]/60 p-1 rounded-md transition-colors cursor-pointer"
                 title="Dismiss banner"
                 aria-label="Dismiss banner"
               >
@@ -531,7 +678,7 @@ export default function DashboardPage() {
                 <ArrowUpRight className="size-3 mr-0.5" />
                 {kpiData.visitsDelta}
               </span>
-              <span className="text-[#8A9993]">4 today</span>
+              <span className="text-[#8A9993]">{kpiData.siteVisits} today</span>
             </div>
           </Card>
 
@@ -570,9 +717,11 @@ export default function DashboardPage() {
             </div>
 
             <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[#EEF1EF]">
-              <span className="inline-flex items-center text-[#8F2A1D] font-bold bg-[#FBE0DC] px-2 py-0.5 rounded-full">
-                <AlertCircle className="size-3 mr-1" />
-                {kpiData.overdueCount} overdue
+              <span className={`inline-flex items-center font-bold px-2 py-0.5 rounded-full ${
+                kpiData.overdueCount > 0 ? "text-[#8F2A1D] bg-[#FBE0DC]" : "text-[#0B4F49] bg-[#E3F2EF]"
+              }`}>
+                {kpiData.overdueCount > 0 && <AlertCircle className="size-3 mr-1" />}
+                {kpiData.overdueCount > 0 ? `${kpiData.overdueCount} overdue` : "0 overdue"}
               </span>
               <span className="text-[#8A9993]">Click to filter</span>
             </div>
@@ -750,35 +899,40 @@ export default function DashboardPage() {
             <div className="mt-5 pt-3 border-t border-[#EEF1EF]">
               <div className="flex items-center justify-between text-xs font-bold text-[#14211C] mb-2">
                 <span>Inbound Channel Mix</span>
-                <span className="text-[#5B6B65] font-normal">50 Leads Total</span>
+                <span className="text-[#5B6B65] font-normal">{leads.length} Leads Total</span>
               </div>
 
               {/* Stacked bar */}
-              <div className="h-3 w-full rounded-full overflow-hidden flex shadow-xs mb-3">
-                <div style={{ width: "42%" }} className="bg-[#0F766E]" title="Ads: 42%" />
-                <div style={{ width: "31%" }} className="bg-[#0284C7]" title="Portals: 31%" />
-                <div style={{ width: "18%" }} className="bg-[#25D366]" title="WhatsApp: 18%" />
-                <div style={{ width: "9%" }} className="bg-[#D97706]" title="Walk-in: 9%" />
+              <div className="h-3 w-full rounded-full overflow-hidden flex shadow-xs mb-3 bg-[#E3E7E4]">
+                {metrics.inboundChannelMix.some((cm) => cm.pct > 0) ? (
+                  metrics.inboundChannelMix.map((cm, idx) => {
+                    if (cm.pct === 0) return null;
+                    const colors = ["bg-[#0F766E]", "bg-[#0284C7]", "bg-[#25D366]", "bg-[#D97706]"];
+                    return (
+                      <div
+                        key={cm.channel}
+                        style={{ width: `${cm.pct}%` }}
+                        className={colors[idx % colors.length]}
+                        title={`${cm.channel}: ${cm.pct}%`}
+                      />
+                    );
+                  })
+                ) : (
+                  <div style={{ width: "100%" }} className="bg-[#E3E7E4]" title="No channel data yet" />
+                )}
               </div>
 
               {/* Accessible Legend with icons & contrast >= 4.5:1 */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-[#0F766E]" />
-                  <span className="font-semibold text-[#14211C]">Ads: 42%</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-[#0284C7]" />
-                  <span className="font-semibold text-[#14211C]">Portals: 31%</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-[#25D366]" />
-                  <span className="font-semibold text-[#14211C]">WhatsApp: 18%</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="size-2.5 rounded-full bg-[#D97706]" />
-                  <span className="font-semibold text-[#14211C]">Walk-in: 9%</span>
-                </div>
+                {metrics.inboundChannelMix.map((cm, idx) => {
+                  const dotColors = ["bg-[#0F766E]", "bg-[#0284C7]", "bg-[#25D366]", "bg-[#D97706]"];
+                  return (
+                    <div key={cm.channel} className="flex items-center gap-1.5">
+                      <span className={`size-2.5 rounded-full ${dotColors[idx % dotColors.length]}`} />
+                      <span className="font-semibold text-[#14211C]">{cm.channel}: {cm.pct}%</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </Card>
@@ -833,7 +987,18 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEF1EF]">
-                    {sortedFollowUps.slice(0, 4).map((f) => {
+                    {sortedFollowUps.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-xs text-[#8A9993]">
+                          <div className="flex flex-col items-center justify-center gap-1">
+                            <CheckCircle2 className="size-5 text-[#0F766E]/40" />
+                            <span className="font-semibold text-[#14211C]">No follow-ups due</span>
+                            <span>All client tasks are completed.</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : (
+                      sortedFollowUps.slice(0, 4).map((f) => {
                       const isSelected = !!selectedTasks[f.id]
                       const isOverdue = f.status === "Overdue"
 
@@ -946,7 +1111,7 @@ export default function DashboardPage() {
                           </td>
                         </tr>
                       )
-                    })}
+                    }))}
                   </tbody>
                 </table>
               </div>
@@ -1029,49 +1194,52 @@ export default function DashboardPage() {
                   <h3 className="font-bold text-sm text-[#14211C]">Hot Smart Matches</h3>
                 </div>
                 <span className="text-[11px] font-bold text-[#8A4B00] bg-[#FDEBD0] px-2 py-0.5 rounded-full">
-                  7 Matched
+                  {scopedLeads.filter((l) => l.score >= 60).length} Matched
                 </span>
               </div>
 
-              <p className="text-xs text-[#5B6B65] mb-3">
-                High-intent buyers matching <strong>Skyline Heights</strong> (3 BHK, ₹1.45 Cr):
-              </p>
+              {scopedLeads.filter((l) => l.score >= 60).length === 0 ? (
+                <div className="text-center py-8 text-xs text-[#8A9993]">
+                  No matched buyers currently. When leads are created, AI matches them with inventory automatically.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {scopedLeads
+                    .filter((l) => l.score >= 60)
+                    .slice(0, 3)
+                    .map((buyer) => (
+                      <div
+                        key={buyer.id}
+                        className="p-2.5 bg-[#F6F7F5] rounded-xl border border-[#E3E7E4] flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-xs text-[#14211C]">{buyer.name}</span>
+                            <span className="text-[10px] font-bold text-[#0F766E] bg-[#E3F2EF] px-1.5 py-0.2 rounded">
+                              {buyer.score}%
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[#5B6B65]">
+                            {buyer.bhk} · {buyer.locality}
+                          </span>
+                        </div>
 
-              <div className="flex flex-col gap-2.5">
-                {[
-                  { name: "Priya Nair", match: "94%", pref: "3 BHK · Baner", heat: "Hot", score: 86 },
-                  { name: "Vikas More", match: "88%", pref: "3 BHK · Baner", heat: "Warm", score: 74 },
-                  { name: "Anil Gokhale", match: "81%", pref: "3 BHK · Aundh", heat: "Warm", score: 68 },
-                ].map((buyer) => (
-                  <div
-                    key={buyer.name}
-                    className="p-2.5 bg-[#F6F7F5] rounded-xl border border-[#E3E7E4] flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-xs text-[#14211C]">{buyer.name}</span>
-                        <span className="text-[10px] font-bold text-[#0F766E] bg-[#E3F2EF] px-1.5 py-0.2 rounded">
-                          {buyer.match}
-                        </span>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            toast.success(`Brochure Dispatched to ${buyer.name}`, {
+                              description: "Sent interactive project card on WhatsApp.",
+                            })
+                          }}
+                          className="bg-[#25D366] hover:bg-[#20ba5a] text-white text-[11px] h-7 px-2 rounded-lg font-semibold shadow-xs"
+                        >
+                          <MessageSquare className="size-3 mr-1" />
+                          Send
+                        </Button>
                       </div>
-                      <span className="text-[11px] text-[#5B6B65]">{buyer.pref}</span>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        toast.success(`Brochure Dispatched to ${buyer.name}`, {
-                          description: "Sent Skyline Heights interactive card on WhatsApp.",
-                        })
-                      }}
-                      className="bg-[#25D366] hover:bg-[#20ba5a] text-white text-[11px] h-7 px-2 rounded-lg font-semibold shadow-xs"
-                    >
-                      <MessageSquare className="size-3 mr-1" />
-                      Send
-                    </Button>
-                  </div>
-                ))}
-              </div>
+                    ))}
+                </div>
+              )}
             </div>
 
             <div className="pt-3 border-t border-[#EEF1EF] mt-3">
@@ -1094,40 +1262,48 @@ export default function DashboardPage() {
                   <h3 className="font-bold text-sm text-[#14211C]">Today&apos;s Site Visits</h3>
                 </div>
                 <span className="text-[11px] font-bold text-[#0B4F49] bg-[#E3F2EF] px-2 py-0.5 rounded-full">
-                  Saturday Route
+                  {displaySiteVisits.length} Scheduled
                 </span>
               </div>
 
               <div className="flex flex-col gap-3 max-h-[260px] overflow-y-auto pr-1">
-                {siteVisits.slice(0, 5).map((visit) => (
-                  <div
-                    key={visit.id}
-                    className="p-2.5 rounded-xl border border-[#E3E7E4] bg-[#F6F7F5] flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-[#0F766E]">{visit.time}</span>
-                        <span className="font-bold text-xs text-[#14211C]">{visit.leadName}</span>
-                      </div>
-                      <span className="text-[11px] text-[#5B6B65]">
-                        {visit.propertyTitle} ({visit.locality}) · {visit.date}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        toast.success("Navigation Map Pin Launched", {
-                          description: `Opened Google Maps directions to ${visit.propertyTitle}, ${visit.locality}.`,
-                        })
-                      }
-                      className="text-xs font-semibold text-[#0F766E] hover:underline flex items-center gap-1"
-                    >
-                      <Navigation className="size-3" />
-                      <span>Navigate</span>
-                    </button>
+                {displaySiteVisits.length === 0 ? (
+                  <div className="text-center py-8 text-xs text-[#8A9993] flex flex-col items-center justify-center gap-1.5">
+                    <CalendarCheck className="size-6 text-[#0F766E]/40" />
+                    <span className="font-semibold text-[#14211C]">No site visits scheduled</span>
+                    <span>Book client walkthroughs from the pipeline.</span>
                   </div>
-                ))}
+                ) : (
+                  displaySiteVisits.slice(0, 5).map((visit) => (
+                    <div
+                      key={visit.id}
+                      className="p-2.5 rounded-xl border border-[#E3E7E4] bg-[#F6F7F5] flex items-center justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-[#0F766E]">{visit.time}</span>
+                          <span className="font-bold text-xs text-[#14211C]">{visit.leadName}</span>
+                        </div>
+                        <span className="text-[11px] text-[#5B6B65]">
+                          {visit.propertyTitle} ({visit.locality}) · {visit.date}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toast.success("Navigation Map Pin Launched", {
+                            description: `Opened Google Maps directions to ${visit.propertyTitle}, ${visit.locality}.`,
+                          })
+                        }
+                        className="text-xs font-semibold text-[#0F766E] hover:underline flex items-center gap-1"
+                      >
+                        <Navigation className="size-3" />
+                        <span>Navigate</span>
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
@@ -1154,7 +1330,10 @@ export default function DashboardPage() {
         <LeadSidePanel
           lead={selectedLeadForPanel}
           open={sidePanelOpen}
-          onOpenChange={setSidePanelOpen}
+          onOpenChange={(val) => {
+            setSidePanelOpen(val)
+            if (!val) setSelectedLeadForPanel(null)
+          }}
         />
 
         {/* Dialog: Add New Lead */}
@@ -1244,6 +1423,25 @@ export default function DashboardPage() {
                       <SelectItem value="WhatsApp">WhatsApp</SelectItem>
                       <SelectItem value="Website">Website</SelectItem>
                       <SelectItem value="Walk-in">Walk-in</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid gap-1.5">
+                  <Label htmlFor="dlg-agent">Assign Agent</Label>
+                  <Select
+                    value={leadAssignedAgent || (activeRole === "agent" ? activeAgent.name : "Anita Rao")}
+                    onValueChange={setLeadAssignedAgent}
+                  >
+                    <SelectTrigger id="dlg-agent">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {agents.map((ag) => (
+                        <SelectItem key={ag.name} value={ag.name}>
+                          {ag.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

@@ -1,17 +1,30 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import {
+  BadgeCheck,
   Building2,
+  Calendar,
+  Check,
   CheckCircle,
   Clock,
+  ExternalLink,
+  Eye,
   Filter,
+  Flame,
   Home,
+  Info,
+  MapPin,
+  Maximize2,
   MessageSquare,
+  Phone,
   Plus,
   Search,
   Share2,
+  Sparkles,
+  Users,
+  X,
 } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
@@ -23,7 +36,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -34,294 +46,938 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { gharsetuStore } from "@/lib/mock/store"
+import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
 import { Property, PropertyStatus, PropertyType } from "@/types/real-estate"
 import { toast } from "sonner"
 
 export default function PropertiesPage() {
   const params = useParams()
+  const router = useRouter()
   const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || "demo"
 
-  const [properties, setProperties] = React.useState<Property[]>(gharsetuStore.properties)
+  const { properties, leads, store } = useGharsetuStore()
+
+  // Filter States
   const [searchTerm, setSearchTerm] = React.useState("")
   const [typeFilter, setTypeFilter] = React.useState("all")
   const [statusFilter, setStatusFilter] = React.useState("all")
-  const [dialogOpen, setDialogOpen] = React.useState(false)
+  const [budgetFilter, setBudgetFilter] = React.useState("all")
+  const [bhkFilter, setBhkFilter] = React.useState("all")
 
-  // New property form
+  // Modals
+  const [dialogOpen, setDialogOpen] = React.useState(false)
+  const [selectedProperty, setSelectedProperty] = React.useState<Property | null>(null)
+  const [detailsOpen, setDetailsOpen] = React.useState(false)
+
+  // New property form state
   const [title, setTitle] = React.useState("")
+  const [builder, setBuilder] = React.useState("")
   const [locality, setLocality] = React.useState("Baner")
   const [bhk, setBhk] = React.useState("3 BHK")
   const [sqft, setSqft] = React.useState("1280")
   const [price, setPrice] = React.useState("₹1.45 Cr")
+  const [numericPrice, setNumericPrice] = React.useState("14500000")
   const [status, setStatus] = React.useState<PropertyStatus>("Ready")
   const [propType, setPropType] = React.useState<PropertyType>("Apartment")
+  const [reraNumber, setReraNumber] = React.useState("P52100024890")
+  const [possessionDate, setPossessionDate] = React.useState("Immediate")
+  const [selectedImage, setSelectedImage] = React.useState("/properties/skyline-1.jpg")
+  const [description, setDescription] = React.useState("")
+
+  // Quick stats
+  const readyCount = properties.filter((p) => p.status === "Ready").length
+  const underConstructionCount = properties.filter((p) => p.status === "Under construction").length
+  const plotsCount = properties.filter((p) => p.status === "Available" || p.type === "Plot").length
+
+  // Calculate matching buyers for any property
+  const getMatchingBuyersCount = React.useCallback(
+    (prop: Property) => {
+      return leads.filter((l) => {
+        if (l.status === "Won" || l.status === "Lost") return false
+        const matchLocality =
+          !prop.locality ||
+          l.locality.toLowerCase().includes(prop.locality.toLowerCase()) ||
+          prop.locality.toLowerCase().includes(l.locality.toLowerCase())
+        const matchBhk =
+          !prop.bhk ||
+          l.bhk.toLowerCase().includes(prop.bhk.toLowerCase()) ||
+          prop.bhk.toLowerCase().includes(l.bhk.toLowerCase())
+        return matchLocality || matchBhk
+      }).length
+    },
+    [leads]
+  )
+
+  // Matching buyer leads for selected property
+  const matchingLeadsForSelected = React.useMemo(() => {
+    if (!selectedProperty) return []
+    return leads.filter((l) => {
+      if (l.status === "Won" || l.status === "Lost") return false
+      const matchLocality =
+        !selectedProperty.locality ||
+        l.locality.toLowerCase().includes(selectedProperty.locality.toLowerCase()) ||
+        selectedProperty.locality.toLowerCase().includes(l.locality.toLowerCase())
+      const matchBhk =
+        !selectedProperty.bhk ||
+        l.bhk.toLowerCase().includes(selectedProperty.bhk.toLowerCase()) ||
+        selectedProperty.bhk.toLowerCase().includes(l.bhk.toLowerCase())
+      return matchLocality || matchBhk
+    })
+  }, [selectedProperty, leads])
 
   const handleAddProperty = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!title) return
+    if (!title.trim() || !locality.trim()) return
 
-    const newProp = gharsetuStore.addProperty({
-      title,
-      locality,
+    const newProp = store.addProperty({
+      title: title.trim(),
+      project: builder.trim() || title.trim(),
+      locality: locality.trim(),
       city: "Pune",
       bhk,
       sqft: parseInt(sqft) || 1000,
-      price: 10000000,
-      priceDisplay: price,
+      price: parseInt(numericPrice) || 8500000,
+      priceDisplay: price.trim() || "₹85 L",
       status,
       type: propType,
+      builder: builder.trim() || "Direct Developer",
       featured: true,
-      description: `${bhk} in ${locality} with modern amenities.`,
+      possessionDate: possessionDate.trim() || "Immediate",
+      imageUrl: selectedImage,
+      reraNumber: reraNumber.trim() || "P52100099881",
+      amenities: ["Swimming Pool", "Clubhouse", "2 Car Parks", "Gym", "Power Backup"],
+      description:
+        description.trim() ||
+        `${bhk} in ${locality} with premium amenities and prime connectivity.`,
     })
 
-    setProperties([...gharsetuStore.properties])
     setTitle("")
+    setBuilder("")
+    setDescription("")
     setDialogOpen(false)
-    toast.success("Property added to catalog", {
-      description: `${newProp.title} is now visible to all agents.`,
+
+    toast.success("Property Added to Catalog", {
+      description: `${newProp.title} (${newProp.locality}) is now available across your agency team.`,
     })
+
+    fetch("/api/properties", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newProp),
+    }).catch(() => {})
   }
 
   const handleShareWhatsApp = (property: Property) => {
     const text = encodeURIComponent(
-      `Hello! Check out *${property.title}* in ${property.locality}, Pune.\nSpecs: ${property.bhk} (${property.sqft} sqft)\nPrice: ${property.priceDisplay} (${property.status})\nLet me know if you would like to arrange a site visit!`
+      `*${property.title}* — ${property.bhk} in ${property.locality}, Pune\n\n` +
+      `• Area: ${property.sqft.toLocaleString()} sqft\n` +
+      `• Price: *${property.priceDisplay}* (${property.status})\n` +
+      `• Builder: ${property.builder || property.project || "Direct"}\n` +
+      `• Possession: ${property.possessionDate || "Immediate"}\n` +
+      `• RERA ID: ${property.reraNumber || "Verified"}\n\n` +
+      `Interested in scheduling a private site visit? Reply to arrange a viewing!`
     )
     window.open(`https://wa.me/?text=${text}`, "_blank")
   }
 
   const filteredProperties = React.useMemo(() => {
     return properties.filter((p) => {
-      const matchSearch =
-        !searchTerm ||
-        p.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.locality.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.bhk.toLowerCase().includes(searchTerm.toLowerCase())
+      // 1. Search term
+      if (searchTerm.trim()) {
+        const term = searchTerm.toLowerCase().trim()
+        const matchTitle = (p.title || "").toLowerCase().includes(term)
+        const matchLocality = (p.locality || "").toLowerCase().includes(term)
+        const matchBuilder = (p.builder || p.project || "").toLowerCase().includes(term)
+        const matchBhk = (p.bhk || "").toLowerCase().includes(term)
+        if (!matchTitle && !matchLocality && !matchBuilder && !matchBhk) return false
+      }
 
-      const matchType = typeFilter === "all" || p.type === typeFilter
-      const matchStatus = statusFilter === "all" || p.status === statusFilter
+      // 2. Type filter
+      if (typeFilter !== "all" && p.type !== typeFilter) return false
 
-      return matchSearch && matchType && matchStatus
+      // 3. Status filter
+      if (statusFilter !== "all" && p.status !== statusFilter) return false
+
+      // 4. Budget filter
+      if (budgetFilter !== "all") {
+        const pr = p.price || 0
+        if (budgetFilter === "under-80l" && pr >= 8000000) return false
+        if (budgetFilter === "80l-1.5cr" && (pr < 8000000 || pr > 15000000)) return false
+        if (budgetFilter === "above-1.5cr" && pr <= 15000000) return false
+      }
+
+      // 5. BHK filter
+      if (bhkFilter !== "all") {
+        if (!p.bhk.toLowerCase().includes(bhkFilter.toLowerCase())) return false
+      }
+
+      return true
     })
-  }, [properties, searchTerm, typeFilter, statusFilter])
+  }, [properties, searchTerm, typeFilter, statusFilter, budgetFilter, bhkFilter])
 
   return (
-    <div className="flex-1 p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">
-      {/* Header */}
+    <div className="flex-1 w-full min-w-0 p-4 md:p-6 lg:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6 overflow-x-hidden">
+      {/* 1. Header Toolbar matching Screen 05 */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
-            Property Catalog
-          </h1>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
+              Property Catalog
+            </h1>
+            <span className="bg-[#E3F2EF] text-[#0F766E] text-xs font-bold px-2.5 py-0.5 rounded-full border border-[#CCFBF1]">
+              {properties.length} Active Listings
+            </span>
+          </div>
           <p className="text-sm text-[#5B6B65] mt-0.5">
-            Verified direct listings, floor specifications, pricing, and 1-tap WhatsApp sharing.
+            Verified direct listings, floor specifications, pricing, buyer matching, and 1-tap WhatsApp sharing.
           </p>
         </div>
 
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild>
-            <Button className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold rounded-lg px-4 py-2 flex items-center gap-2 shadow-sm cursor-pointer">
-              <Plus className="size-4" />
-              <span>Add property</span>
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="sm:max-w-[480px]">
-            <form onSubmit={handleAddProperty}>
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold text-[#14211C]">
-                  Add New Listing
-                </DialogTitle>
-                <DialogDescription>
-                  Enter project specs to add to your agency inventory and trigger smart matches.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="grid gap-4 py-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="title">Project / Property Title</Label>
-                  <Input
-                    id="title"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Skyline Heights"
-                    required
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-2">
-                    <Label htmlFor="locality">Locality</Label>
-                    <Input
-                      id="locality"
-                      value={locality}
-                      onChange={(e) => setLocality(e.target.value)}
-                      placeholder="e.g. Baner"
-                      required
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="bhk">Configuration</Label>
-                    <Input
-                      id="bhk"
-                      value={bhk}
-                      onChange={(e) => setBhk(e.target.value)}
-                      placeholder="e.g. 3 BHK"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-2">
-                    <Label htmlFor="sqft">Carpet / Super Area (sqft)</Label>
-                    <Input
-                      id="sqft"
-                      value={sqft}
-                      onChange={(e) => setSqft(e.target.value)}
-                      placeholder="1280"
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="price">Price Display</Label>
-                    <Input
-                      id="price"
-                      value={price}
-                      onChange={(e) => setPrice(e.target.value)}
-                      placeholder="₹1.45 Cr"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="grid gap-2">
-                    <Label htmlFor="status">Construction Status</Label>
-                    <Select value={status} onValueChange={(val) => setStatus(val as PropertyStatus)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Ready">Ready to Move</SelectItem>
-                        <SelectItem value="Under construction">Under construction</SelectItem>
-                        <SelectItem value="Available">Available (Plot)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="type">Property Type</Label>
-                    <Select value={propType} onValueChange={(val) => setPropType(val as PropertyType)}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Apartment">Apartment</SelectItem>
-                        <SelectItem value="Villa">Villa</SelectItem>
-                        <SelectItem value="Plot">Plot</SelectItem>
-                        <SelectItem value="Commercial">Commercial</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              <DialogFooter>
-                <Button type="submit" className="bg-[#0F766E] hover:bg-[#0d655e] text-white">
-                  Save to Catalog
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        <div className="flex items-center gap-3">
+          <Button
+            onClick={() => setDialogOpen(true)}
+            className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-bold rounded-xl px-4 py-2 text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Plus className="size-4" />
+            <span>Add Property</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Filter Bar matching Mockup Screen 05 */}
-      <div className="flex flex-wrap items-center gap-3 bg-white p-3 border border-[#E3E7E4] rounded-xl shadow-xs">
+      {/* 2. Quick Inventory KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-[#5B6B65]">Ready to Move</div>
+            <div className="text-2xl font-black text-[#14211C] my-0.5">{readyCount}</div>
+            <span className="text-[11px] text-[#0F766E] font-semibold flex items-center gap-1">
+              <CheckCircle className="size-3 text-[#0F766E]" />
+              Immediate possession available
+            </span>
+          </div>
+          <div className="size-10 rounded-xl bg-[#E3F2EF] text-[#0F766E] flex items-center justify-center font-bold">
+            <Building2 className="size-5" />
+          </div>
+        </Card>
+
+        <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-[#5B6B65]">Under Construction</div>
+            <div className="text-2xl font-black text-[#8A4B00] my-0.5">{underConstructionCount}</div>
+            <span className="text-[11px] text-[#8A4B00] font-semibold flex items-center gap-1">
+              <Clock className="size-3" />
+              RERA milestone payment plans
+            </span>
+          </div>
+          <div className="size-10 rounded-xl bg-[#FEF3C7] text-[#8A4B00] flex items-center justify-center font-bold">
+            <Clock className="size-5" />
+          </div>
+        </Card>
+
+        <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs flex items-center justify-between">
+          <div>
+            <div className="text-xs font-bold text-[#5B6B65]">Plots & Commercial</div>
+            <div className="text-2xl font-black text-[#0369A1] my-0.5">{plotsCount}</div>
+            <span className="text-[11px] text-[#0369A1] font-semibold flex items-center gap-1">
+              <Sparkles className="size-3" />
+              High capital appreciation units
+            </span>
+          </div>
+          <div className="size-10 rounded-xl bg-[#E0F2FE] text-[#0369A1] flex items-center justify-center font-bold">
+            <Home className="size-5" />
+          </div>
+        </Card>
+      </div>
+
+      {/* 3. Filter Bar (Screen 05 Spec: Search + Type + Budget + Status + BHK) */}
+      <div className="flex flex-wrap items-center gap-3 bg-white p-3.5 border border-[#E3E7E4] rounded-2xl shadow-2xs">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="absolute left-3 top-2.5 size-4 text-[#5B6B65]" />
           <Input
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by project, locality…"
-            className="pl-9 bg-[#F6F7F5] border-0 text-xs h-9"
+            placeholder="Search by project, locality, builder…"
+            className="pl-9 bg-[#F6F7F5] border border-[#E3E7E4] text-xs h-9 rounded-xl focus:bg-white"
           />
         </div>
 
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="w-[140px] text-xs h-9 bg-white border-[#E3E7E4]">
-            <SelectValue placeholder="Type ▾" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="Apartment">Apartment</SelectItem>
-            <SelectItem value="Villa">Villa</SelectItem>
-            <SelectItem value="Plot">Plot</SelectItem>
-            <SelectItem value="Commercial">Commercial</SelectItem>
-          </SelectContent>
-        </Select>
+        {/* Type Filter */}
+        <div className="w-36">
+          <Select value={typeFilter} onValueChange={setTypeFilter}>
+            <SelectTrigger className="w-full text-xs h-9 bg-white border border-[#D1D5DB] rounded-xl font-semibold">
+              <SelectValue placeholder="Type ▾">
+                {typeFilter === "all" ? "All Types" : typeFilter}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+              <SelectItem value="all">All Types</SelectItem>
+              <SelectItem value="Apartment">Apartment</SelectItem>
+              <SelectItem value="Villa">Villa</SelectItem>
+              <SelectItem value="Plot">Plot</SelectItem>
+              <SelectItem value="Commercial">Commercial</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[160px] text-xs h-9 bg-white border-[#E3E7E4]">
-            <SelectValue placeholder="Status ▾" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="Ready">Ready</SelectItem>
-            <SelectItem value="Under construction">Under construction</SelectItem>
-            <SelectItem value="Available">Available</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+        {/* Budget Filter */}
+        <div className="w-36">
+          <Select value={budgetFilter} onValueChange={setBudgetFilter}>
+            <SelectTrigger className="w-full text-xs h-9 bg-white border border-[#D1D5DB] rounded-xl font-semibold">
+              <SelectValue placeholder="Budget ▾">
+                {budgetFilter === "all"
+                  ? "All Budgets"
+                  : budgetFilter === "under-80l"
+                  ? "< ₹80 L"
+                  : budgetFilter === "80l-1.5cr"
+                  ? "₹80 L - ₹1.5 Cr"
+                  : "> ₹1.5 Cr"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+              <SelectItem value="all">All Budgets</SelectItem>
+              <SelectItem value="under-80l">&lt; ₹80 L</SelectItem>
+              <SelectItem value="80l-1.5cr">₹80 L - ₹1.5 Cr</SelectItem>
+              <SelectItem value="above-1.5cr">&gt; ₹1.5 Cr</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-      {/* Property Cards Grid matching Mockup Screen 05 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredProperties.map((p) => (
-          <Card
-            key={p.id}
-            className="p-5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs hover:border-[#0F766E] transition-all flex flex-col justify-between"
+        {/* Status Filter */}
+        <div className="w-36">
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-full text-xs h-9 bg-white border border-[#D1D5DB] rounded-xl font-semibold">
+              <SelectValue placeholder="Status ▾">
+                {statusFilter === "all" ? "All Statuses" : statusFilter}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+              <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="Ready">Ready to Move</SelectItem>
+              <SelectItem value="Under construction">Under construction</SelectItem>
+              <SelectItem value="Available">Available</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* BHK Filter */}
+        <div className="w-32">
+          <Select value={bhkFilter} onValueChange={setBhkFilter}>
+            <SelectTrigger className="w-full text-xs h-9 bg-white border border-[#D1D5DB] rounded-xl font-semibold">
+              <SelectValue placeholder="BHK ▾">
+                {bhkFilter === "all" ? "All BHKs" : bhkFilter}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+              <SelectItem value="all">All BHKs</SelectItem>
+              <SelectItem value="1 BHK">1 BHK</SelectItem>
+              <SelectItem value="2 BHK">2 BHK</SelectItem>
+              <SelectItem value="3 BHK">3 BHK</SelectItem>
+              <SelectItem value="4 BHK">4 BHK</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Reset Filters */}
+        {(searchTerm || typeFilter !== "all" || statusFilter !== "all" || budgetFilter !== "all" || bhkFilter !== "all") && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchTerm("")
+              setTypeFilter("all")
+              setStatusFilter("all")
+              setBudgetFilter("all")
+              setBhkFilter("all")
+            }}
+            className="text-xs font-bold text-[#8F2A1D] hover:underline px-2 py-1 cursor-pointer flex items-center gap-1"
           >
-            <div>
-              <div className="flex items-start justify-between gap-2 mb-1.5">
-                <h3 className="font-bold text-base text-[#14211C]">{p.title}</h3>
-                <span
-                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                    p.status === "Ready"
-                      ? "bg-[#E3F2EF] text-[#0B4F49]"
-                      : p.status === "Under construction"
-                      ? "bg-[#FDEBD0] text-[#8A4B00]"
-                      : "bg-[#E0F2FE] text-[#0369A1]"
-                  }`}
-                >
-                  {p.status}
-                </span>
-              </div>
-
-              <div className="text-xs text-[#5B6B65] font-medium mb-3">
-                {p.bhk} · {p.locality} · {p.sqft.toLocaleString()} sqft
-              </div>
-
-              <div className="text-2xl font-black text-[#0F766E] mb-3">
-                {p.priceDisplay}
-              </div>
-
-              {p.description && (
-                <p className="text-xs text-[#5B6B65] line-clamp-2 leading-relaxed mb-4">
-                  {p.description}
-                </p>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-[#EEF1EF]">
-              <Button
-                onClick={() => handleShareWhatsApp(p)}
-                className="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-semibold py-2 rounded-lg flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-              >
-                <MessageSquare className="size-3.5" />
-                <span>Share on WhatsApp</span>
-              </Button>
-            </div>
-          </Card>
-        ))}
+            <X className="size-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
+
+      {/* 4. Property Cards Grid matching Mockup Screen 05 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {filteredProperties.map((p) => {
+          const matchingCount = getMatchingBuyersCount(p)
+
+          return (
+            <Card
+              key={p.id}
+              className="bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs hover:shadow-md transition-all overflow-hidden flex flex-col justify-between group"
+            >
+              <div>
+                {/* Photo Header with Badges */}
+                <div className="relative h-48 w-full bg-[#E5E7EB] overflow-hidden">
+                  <img
+                    src={p.imageUrl || "/properties/skyline-1.jpg"}
+                    alt={p.title}
+                    onError={(e) => {
+                      // Fallback image if missing
+                      (e.currentTarget as HTMLImageElement).src = "/properties/skyline-1.jpg"
+                    }}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+
+                  {/* Status Overlay Badge */}
+                  <span
+                    className={`absolute top-3 left-3 text-[11px] font-bold px-2.5 py-1 rounded-full shadow-sm backdrop-blur-md ${
+                      p.status === "Ready"
+                        ? "bg-[#E3F2EF]/95 text-[#0B4F49] border border-[#B2DFDB]"
+                        : p.status === "Under construction"
+                        ? "bg-[#FDEBD0]/95 text-[#8A4B00] border border-[#FCD34D]"
+                        : "bg-[#E0F2FE]/95 text-[#0369A1] border border-[#BAE6FD]"
+                    }`}
+                  >
+                    {p.status}
+                  </span>
+
+                  {/* RERA Badge */}
+                  {p.reraNumber && (
+                    <span className="absolute top-3 right-3 text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/95 text-[#14211C] shadow-sm backdrop-blur-md border border-[#E3E7E4]">
+                      RERA: {p.reraNumber}
+                    </span>
+                  )}
+                </div>
+
+                {/* Card Content Body */}
+                <div className="p-4 flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-bold text-lg text-[#14211C] group-hover:text-[#0F766E] transition-colors truncate">
+                      {p.title}
+                    </h3>
+                    <div className="text-xl font-black text-[#0F766E] shrink-0">
+                      {p.priceDisplay}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-[#5B6B65] font-semibold flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[#14211C] font-bold">{p.bhk}</span>
+                    <span>·</span>
+                    <span className="flex items-center gap-0.5">
+                      <MapPin className="size-3 text-[#0F766E]" />
+                      {p.locality}
+                    </span>
+                    <span>·</span>
+                    <span>{p.sqft.toLocaleString()} sqft</span>
+                  </div>
+
+                  {/* Builder & Possession Subtitle */}
+                  <div className="text-[11px] text-[#8A9993] flex items-center justify-between pt-1">
+                    <span>By {p.builder || p.project || "Gharsetu Direct"}</span>
+                    <span>Possession: {p.possessionDate || "Immediate"}</span>
+                  </div>
+
+                  {/* Description Snippet */}
+                  {p.description && (
+                    <p className="text-xs text-[#5B6B65] line-clamp-2 leading-relaxed mt-1">
+                      {p.description}
+                    </p>
+                  )}
+
+                  {/* Matching Buyers Pill */}
+                  {matchingCount > 0 && (
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        router.push(`/c/${companySlug}/dashboard/smart-matches`)
+                      }}
+                      className="mt-2 bg-[#F0FDFA] border border-[#CCFBF1] rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs cursor-pointer hover:bg-[#E6F4F1] transition-colors"
+                      title="Click to view smart matches"
+                    >
+                      <span className="font-bold text-[#0F766E] flex items-center gap-1">
+                        <Flame className="size-3.5 fill-[#0F766E] text-[#0F766E]" />
+                        <span>{matchingCount} matching active buyers</span>
+                      </span>
+                      <span className="text-[10px] font-bold text-[#0F766E] underline">
+                        View matches →
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Bottom Action Bar: WhatsApp Share + View Details */}
+              <div className="p-4 pt-3 border-t border-[#EEF1EF] grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setSelectedProperty(p)
+                    setDetailsOpen(true)
+                  }}
+                  variant="outline"
+                  className="w-full text-xs font-bold border-[#E3E7E4] hover:bg-[#F6F7F5] text-[#14211C] flex items-center justify-center gap-1.5 rounded-xl h-9 cursor-pointer"
+                >
+                  <Eye className="size-3.5 text-[#5B6B65]" />
+                  <span>View Details</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={() => handleShareWhatsApp(p)}
+                  className="w-full bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold rounded-xl h-9 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <MessageSquare className="size-3.5" />
+                  <span>Share WA</span>
+                </Button>
+              </div>
+            </Card>
+          )
+        })}
+
+        {filteredProperties.length === 0 && (
+          <div className="col-span-full py-16 text-center bg-white border border-[#E3E7E4] rounded-2xl flex flex-col items-center justify-center gap-3">
+            <Building2 className="size-10 text-[#0F766E]/40" />
+            <h3 className="font-bold text-base text-[#14211C]">No properties match your filter</h3>
+            <p className="text-xs text-[#5B6B65] max-w-sm">
+              Try adjusting your search criteria or reset filters to view all available listings.
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSearchTerm("")
+                setTypeFilter("all")
+                setStatusFilter("all")
+                setBudgetFilter("all")
+                setBhkFilter("all")
+              }}
+              className="text-xs font-bold mt-1"
+            >
+              Reset Filters
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* ========================================================================= */}
+      {/* 5. Property Details & Unit Specs Modal */}
+      {/* ========================================================================= */}
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent className="sm:max-w-[620px] p-0 overflow-hidden bg-white border border-[#E3E7E4] rounded-2xl shadow-2xl">
+          {selectedProperty && (
+            <div>
+              {/* Photo Banner with Title Overlay */}
+              <div className="relative h-56 w-full bg-[#E5E7EB] overflow-hidden">
+                <img
+                  src={selectedProperty.imageUrl || "/properties/skyline-1.jpg"}
+                  alt={selectedProperty.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md">
+                      {selectedProperty.status}
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md">
+                      {selectedProperty.type}
+                    </span>
+                  </div>
+                  <h2 className="text-2xl font-black">{selectedProperty.title}</h2>
+                  <p className="text-xs opacity-90">
+                    {selectedProperty.bhk} · {selectedProperty.locality}, Pune · {selectedProperty.sqft} sqft
+                  </p>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 flex flex-col gap-4 text-xs max-h-[60vh] overflow-y-auto">
+                {/* Pricing & RERA Strip */}
+                <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4]">
+                  <div>
+                    <div className="text-[11px] font-bold text-[#5B6B65]">All-inclusive Price</div>
+                    <div className="text-2xl font-black text-[#0F766E]">
+                      {selectedProperty.priceDisplay}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[11px] font-bold text-[#5B6B65]">RERA Registration</div>
+                    <div className="font-bold text-[#14211C] flex items-center gap-1 justify-end">
+                      <BadgeCheck className="size-3.5 text-[#0F766E]" />
+                      <span>{selectedProperty.reraNumber || "Verified P52100024890"}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Technical Specifications Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
+                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Carpet Area</span>
+                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.sqft} sqft</p>
+                  </div>
+                  <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
+                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Configuration</span>
+                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.bhk}</p>
+                  </div>
+                  <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
+                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Possession</span>
+                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.possessionDate || "Immediate"}</p>
+                  </div>
+                  <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
+                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Builder / Group</span>
+                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5 truncate">{selectedProperty.builder || "Direct"}</p>
+                  </div>
+                </div>
+
+                {/* Description */}
+                <div>
+                  <h4 className="font-bold text-sm text-[#14211C] mb-1">Project Overview</h4>
+                  <p className="text-xs text-[#5B6B65] leading-relaxed">
+                    {selectedProperty.description ||
+                      `${selectedProperty.title} is a premium development in ${selectedProperty.locality}, Pune featuring Vastu-compliant layouts, modern construction, and high connectivity to IT hubs.`}
+                  </p>
+                </div>
+
+                {/* Amenities */}
+                <div>
+                  <h4 className="font-bold text-sm text-[#14211C] mb-1.5">Amenities & Highlights</h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(selectedProperty.amenities || [
+                      "Swimming Pool",
+                      "Clubhouse",
+                      "Gymnasium",
+                      "Children Play Area",
+                      "2 Car Parks",
+                      "Power Backup",
+                      "24/7 Security",
+                    ]).map((amenity) => (
+                      <span
+                        key={amenity}
+                        className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#E3F2EF] text-[#0F766E] border border-[#CCFBF1]"
+                      >
+                        ✓ {amenity}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Matching Buyers in CRM */}
+                {matchingLeadsForSelected.length > 0 && (
+                  <div className="pt-2 border-t border-[#EEF1EF]">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="font-bold text-sm text-[#14211C] flex items-center gap-1.5">
+                        <Users className="size-4 text-[#0F766E]" />
+                        <span>Matching Active Buyers ({matchingLeadsForSelected.length})</span>
+                      </h4>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => router.push(`/c/${companySlug}/dashboard/smart-matches`)}
+                        className="text-xs font-bold text-[#0F766E] h-7"
+                      >
+                        Open Match Engine →
+                      </Button>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                      {matchingLeadsForSelected.slice(0, 3).map((lead) => (
+                        <div
+                          key={lead.id}
+                          className="flex items-center justify-between p-2 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4]"
+                        >
+                          <div>
+                            <span className="font-bold text-[#14211C]">{lead.name}</span>
+                            <span className="text-[11px] text-[#5B6B65] ml-2">
+                              {lead.bhk} · Budget {lead.budgetDisplay}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                              lead.heat === "Hot"
+                                ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                                : "bg-[#FEF3C7] text-[#8A4B00]"
+                            }`}
+                          >
+                            {lead.heat}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer Actions */}
+              <div className="p-4 bg-[#F6F7F5] border-t border-[#E3E7E4] flex items-center justify-between gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() => setDetailsOpen(false)}
+                  className="text-xs font-bold rounded-xl"
+                >
+                  Close
+                </Button>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    onClick={() => {
+                      setDetailsOpen(false)
+                      router.push(`/c/${companySlug}/dashboard/site-visits`)
+                    }}
+                    variant="outline"
+                    className="text-xs font-bold rounded-xl border-[#0F766E] text-[#0F766E] hover:bg-[#E3F2EF]"
+                  >
+                    <Calendar className="size-3.5 mr-1" />
+                    Schedule Visit
+                  </Button>
+
+                  <Button
+                    onClick={() => handleShareWhatsApp(selectedProperty)}
+                    className="bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold rounded-xl"
+                  >
+                    <MessageSquare className="size-3.5 mr-1" />
+                    Share on WhatsApp
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 6. + Add Property Modal matching Screen 05 */}
+      {/* ========================================================================= */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-[540px] bg-white border border-[#E3E7E4] rounded-2xl shadow-xl">
+          <form onSubmit={handleAddProperty}>
+            <DialogHeader className="gap-1">
+              <DialogTitle className="text-lg font-bold text-[#14211C]">
+                Add New Property Listing
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#5B6B65]">
+                Enter direct builder or broker inventory specs to sync with your agency catalog and trigger smart buyer matches.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid gap-3.5 py-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="prop-title" className="font-bold text-[#14211C]">
+                    Project / Listing Title *
+                  </Label>
+                  <Input
+                    id="prop-title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Skyline Heights"
+                    required
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="prop-builder" className="font-bold text-[#14211C]">
+                    Builder / Developer
+                  </Label>
+                  <Input
+                    id="prop-builder"
+                    value={builder}
+                    onChange={(e) => setBuilder(e.target.value)}
+                    placeholder="e.g. Skyline Developers"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="prop-locality" className="font-bold text-[#14211C]">
+                    Locality *
+                  </Label>
+                  <Select value={locality} onValueChange={setLocality}>
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="Locality" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="Baner">Baner</SelectItem>
+                      <SelectItem value="Wakad">Wakad</SelectItem>
+                      <SelectItem value="Kharadi">Kharadi</SelectItem>
+                      <SelectItem value="Hinjewadi">Hinjewadi</SelectItem>
+                      <SelectItem value="Aundh">Aundh</SelectItem>
+                      <SelectItem value="Hadapsar">Hadapsar</SelectItem>
+                      <SelectItem value="Lonavala">Lonavala</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="prop-bhk" className="font-bold text-[#14211C]">
+                    Configuration *
+                  </Label>
+                  <Select value={bhk} onValueChange={setBhk}>
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue placeholder="BHK" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="1 BHK">1 BHK</SelectItem>
+                      <SelectItem value="2 BHK">2 BHK</SelectItem>
+                      <SelectItem value="3 BHK">3 BHK</SelectItem>
+                      <SelectItem value="4 BHK">4 BHK</SelectItem>
+                      <SelectItem value="Commercial Space">Commercial</SelectItem>
+                      <SelectItem value="Residential Plot">Plot</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="prop-sqft" className="font-bold text-[#14211C]">
+                    Carpet Sqft
+                  </Label>
+                  <Input
+                    id="prop-sqft"
+                    value={sqft}
+                    onChange={(e) => setSqft(e.target.value)}
+                    placeholder="1280"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="prop-price" className="font-bold text-[#14211C]">
+                    Price Display *
+                  </Label>
+                  <Input
+                    id="prop-price"
+                    value={price}
+                    onChange={(e) => {
+                      setPrice(e.target.value)
+                      // Estimate numeric price
+                      const val = e.target.value.toLowerCase()
+                      if (val.includes("cr")) {
+                        const num = parseFloat(val.replace(/[^0-9.]/g, "")) || 1
+                        setNumericPrice(String(Math.round(num * 10000000)))
+                      } else if (val.includes("l")) {
+                        const num = parseFloat(val.replace(/[^0-9.]/g, "")) || 50
+                        setNumericPrice(String(Math.round(num * 100000)))
+                      }
+                    }}
+                    placeholder="e.g. ₹1.45 Cr"
+                    required
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="prop-rera" className="font-bold text-[#14211C]">
+                    RERA Registration ID
+                  </Label>
+                  <Input
+                    id="prop-rera"
+                    value={reraNumber}
+                    onChange={(e) => setReraNumber(e.target.value)}
+                    placeholder="e.g. P52100024890"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C]">Status</Label>
+                  <Select value={status} onValueChange={(val) => setStatus(val as PropertyStatus)}>
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="Ready">Ready to Move</SelectItem>
+                      <SelectItem value="Under construction">Under construction</SelectItem>
+                      <SelectItem value="Available">Available (Plot)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C]">Property Type</Label>
+                  <Select value={propType} onValueChange={(val) => setPropType(val as PropertyType)}>
+                    <SelectTrigger className="h-9 text-xs bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="Apartment">Apartment</SelectItem>
+                      <SelectItem value="Villa">Villa</SelectItem>
+                      <SelectItem value="Plot">Plot</SelectItem>
+                      <SelectItem value="Commercial">Commercial</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C]">Possession</Label>
+                  <Input
+                    value={possessionDate}
+                    onChange={(e) => setPossessionDate(e.target.value)}
+                    placeholder="Immediate / Dec 2027"
+                    className="h-9 text-xs bg-white"
+                  />
+                </div>
+              </div>
+
+              {/* Photo Preset Selector */}
+              <div className="space-y-1.5">
+                <Label className="font-bold text-[#14211C]">Property Image Preset</Label>
+                <div className="grid grid-cols-6 gap-2">
+                  {[
+                    { label: "Skyline", src: "/properties/skyline-1.jpg" },
+                    { label: "Green", src: "/properties/green-1.jpg" },
+                    { label: "Orchid", src: "/properties/orchid-1.jpg" },
+                    { label: "Lake", src: "/properties/lake-1.jpg" },
+                    { label: "Metro", src: "/properties/metro-1.jpg" },
+                    { label: "River", src: "/properties/river-1.jpg" },
+                  ].map((img) => (
+                    <button
+                      key={img.src}
+                      type="button"
+                      onClick={() => setSelectedImage(img.src)}
+                      className={`relative h-12 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                        selectedImage === img.src
+                          ? "border-[#0F766E] ring-2 ring-[#0F766E]/20"
+                          : "border-[#E3E7E4] opacity-70 hover:opacity-100"
+                      }`}
+                    >
+                      <img src={img.src} alt={img.label} className="w-full h-full object-cover" />
+                      {selectedImage === img.src && (
+                        <span className="absolute inset-0 bg-[#0F766E]/30 flex items-center justify-center">
+                          <Check className="size-3 text-white font-black" />
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="prop-desc" className="font-bold text-[#14211C]">
+                  Property Description / Key Selling Points
+                </Label>
+                <Input
+                  id="prop-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="e.g. Spacious 3 BHK overlooking lush hills with 2 covered car parks."
+                  className="h-9 text-xs bg-white"
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialogOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-bold text-xs"
+              >
+                Save &amp; Trigger Matches
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

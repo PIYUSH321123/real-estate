@@ -1,10 +1,100 @@
+export type UserRole =
+  | "ADMIN"          // Agency Owner / Admin
+  | "SALES_MANAGER"  // Sales Team Lead / Manager
+  | "SALES_AGENT"    // Property Consultant / Agent
+  | "TELECALLER"     // Inbound & Outbound Calling Agent
+  | "MARKETING";     // Campaigns & Channel Partner Coordinator
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  roleDisplay: string;
+  avatar?: string;
+  initials: string;
+  agency: string;
+  branch: string;
+  activeLeadsCount: number;
+}
+
+export interface MetricKpi {
+  count?: number;
+  amount?: number;
+  display?: string;
+  changePct?: number;
+  subtitle?: string;
+  overdueCount?: number;
+  todayCount?: number;
+  activeDeals?: number;
+}
+
+export interface DailyChartPoint {
+  day: string;
+  current: number;
+  previous: number;
+  isToday?: boolean;
+}
+
+export interface ChannelMixPoint {
+  channel: string;
+  pct: number;
+  count: number;
+}
+
+export interface DashboardMetrics {
+  kpis: {
+    newLeads: MetricKpi;
+    siteVisits: MetricKpi;
+    followUps: MetricKpi;
+    pipelineValue: MetricKpi;
+  };
+  badges: {
+    leads: number;
+    followUps: string;
+    siteVisits: number;
+  };
+  leadsThisWeek: DailyChartPoint[];
+  inboundChannelMix: ChannelMixPoint[];
+}
+
 export type LeadStatus =
   | "New"
   | "Contacted"
-  | "Site visit"
+  | "Qualified"
+  | "Site visit scheduled"
+  | "Visited"
   | "Negotiation"
-  | "Closed"
+  | "Booking"
+  | "Won"
   | "Lost";
+
+export type LeadStage = LeadStatus;
+
+export const ALL_LEAD_STAGES: LeadStage[] = [
+  "New",
+  "Contacted",
+  "Qualified",
+  "Site visit scheduled",
+  "Visited",
+  "Negotiation",
+  "Booking",
+  "Won",
+  "Lost",
+];
+
+export interface Contact {
+  id: string; // UUID / unique id
+  name: string;
+  phone: string;
+  normalizedPhone: string; // last 10 digits
+  email?: string;
+  city: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+}
 
 export type LeadSource =
   | "Facebook Ad"
@@ -19,19 +109,90 @@ export type LeadSource =
 
 export type LeadHeat = "Hot" | "Warm" | "Cold";
 
-export interface LeadActivity {
+export interface Activity {
   id: string;
-  type: "call" | "whatsapp" | "brochure" | "visit" | "form" | "note";
+  leadId: string;
+  type: "stage_change" | "call" | "whatsapp" | "site_visit" | "note" | "task" | "brochure_view" | "form";
   title: string;
   description: string;
-  timestamp: string;
+  timestamp?: string;
   operator?: string;
+  metadata?: Record<string, unknown>;
+  createdById?: string;
+  createdByName?: string;
+  createdAt: string;
+}
+
+export type LeadActivity = Activity;
+
+export interface AuditLog {
+  id: string;
+  entityType: "lead" | "contact" | "deal" | "property" | "site_visit";
+  entityId: string;
+  action: "CREATE" | "UPDATE" | "STAGE_CHANGE" | "DELETE" | "ASSIGN";
+  actorId: string;
+  actorName: string;
+  actorRole: UserRole;
+  changes?: Record<string, { from: unknown; to: unknown }>;
+  createdAt: string;
+}
+
+export type CrmActivityType =
+  | "Call"
+  | "Site Visit"
+  | "Send WhatsApp Brochure"
+  | "Document Collection";
+
+export interface CrmActivity {
+  id: string;
+  leadId: string;
+  type: CrmActivityType;
+  summary: string;
+  dueDate: string; // ISO date string or YYYY-MM-DD
+  status: "pending" | "done" | "cancelled";
+  assignedToName: string;
+  assignedToId?: string;
+  doneAt?: string;
+  doneByName?: string;
+  feedback?: string;
+  nextActivityId?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type ChatterMessageType = "internal_note" | "message" | "system_log";
+export type ChatterChannel = "internal" | "whatsapp" | "email" | "system";
+
+export interface ChatterMessage {
+  id: string;
+  leadId: string;
+  type: ChatterMessageType;
+  channel: ChatterChannel;
+  content: string;
+  authorId?: string;
+  authorName: string;
+  authorRole?: string;
+  mentions?: string[];
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface LostReason {
+  id: string;
+  code: string;
+  label: string;
+  description?: string;
+  isActive: boolean;
+  displayOrder: number;
 }
 
 export interface Lead {
   id: string;
+  contactId?: string;
+  contact?: Contact;
   name: string;
   mobile: string;
+  normalizedPhone?: string;
   email?: string;
   budgetDisplay: string;
   budgetMin?: number;
@@ -47,11 +208,23 @@ export interface Lead {
   heat: LeadHeat;
   scoreReason?: string;
   nextBestAction?: string;
-  tags: string[];
-  activities?: LeadActivity[];
+  tags?: string[];
+  activities?: Activity[];
+  shortlistedProperties?: string[];
   createdAt: string;
   updatedAt?: string;
+  deletedAt?: string | null;
   lostReason?: string;
+  lostFeedback?: string;
+  preferences?: {
+    bhk?: string;
+    budget?: string;
+    locality?: string;
+    possession?: string;
+    intent?: "Self-Use" | "Investment";
+    financing?: "Bank Home Loan" | "Self-Funded";
+  };
+  forceCreateReason?: string;
   notes?: string;
 }
 
@@ -130,17 +303,59 @@ export interface AgentScorecard {
   revenueGenerated?: string;
 }
 
+export type TaskType = "call" | "whatsapp" | "site_visit_prep" | "stale_revival" | "document_collect" | "general";
+export type TaskPriority = "High" | "Medium" | "Low";
+export type TaskStatus = "Due today" | "Overdue" | "Upcoming" | "Completed";
+
 export interface FollowUpTask {
   id: string;
   leadId: string;
   leadName: string;
+  leadMobile?: string;
+  leadBhk?: string;
+  leadLocality?: string;
   task: string;
+  taskType?: TaskType;
   agentName: string;
+  agentId?: string;
   dueDate: string;
   dueTime?: string;
-  status: "Due today" | "Overdue" | "Upcoming" | "Completed";
+  status: TaskStatus;
   overdueDays?: number;
-  priority?: "High" | "Medium" | "Low";
+  priority?: TaskPriority;
+  completedAt?: string | null;
+  snoozedUntil?: string | null;
+  snoozeCount?: number;
+  autoRuleTrigger?: "new_lead_15m" | "no_reply_24h" | "post_visit_24h" | "stale_lead_7d";
+  createdAt?: string;
+}
+
+export type NotificationType =
+  | "task_overdue"
+  | "task_assigned"
+  | "hot_lead_inbound"
+  | "site_visit_reminder"
+  | "sla_breach"
+  | "urgent"
+  | "task"
+  | "lead"
+  | "money"
+  | "document"
+  | "match";
+
+export interface NotificationItem {
+  id: string;
+  userId?: string;
+  userName?: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  linkUrl?: string;
+  isRead?: boolean;
+  severity?: "urgent" | "warning" | "info";
+  timeAgo?: string;
+  isUrgent?: boolean;
+  createdAt?: string;
 }
 
 export interface SmartMatch {
@@ -197,11 +412,4 @@ export interface CallLog {
   aiAnalyzed: boolean;
 }
 
-export interface NotificationItem {
-  id: string;
-  type: "urgent" | "task" | "lead" | "money" | "document" | "match";
-  title: string;
-  message: string;
-  timeAgo: string;
-  isUrgent?: boolean;
-}
+

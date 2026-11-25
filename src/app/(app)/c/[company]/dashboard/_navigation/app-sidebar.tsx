@@ -9,10 +9,12 @@ import {
     ChevronDown,
     ChevronRight,
     Coins,
+    Database,
     FileText,
     Gift,
     Globe,
     Handshake,
+    History,
     LayoutDashboard,
     ListTodo,
     MessageSquare,
@@ -46,7 +48,10 @@ import {
     TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useParams, usePathname } from "next/navigation"
-import { gharsetuStore } from "@/lib/mock/store"
+import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
+import { MetricsService } from "@/lib/services/metrics-service"
+import { useActiveAgent } from "@/hooks/use-active-agent"
+import { GHARSETU_USER } from "@/lib/mock/gharsetu"
 
 interface NavItem {
     title: string
@@ -157,7 +162,7 @@ const SIDEBAR_GROUPS: NavGroup[] = [
     },
     {
         id: "insights",
-        label: "Insights",
+        label: "Insights & Admin",
         items: [
             {
                 title: "Lead Sources",
@@ -168,6 +173,16 @@ const SIDEBAR_GROUPS: NavGroup[] = [
                 title: "Team & Reports",
                 url: "/c/[company]/dashboard/team-reports",
                 icon: BarChart3,
+            },
+            {
+                title: "Activity Audit",
+                url: "/c/[company]/dashboard/activity-management",
+                icon: History,
+            },
+            {
+                title: "Data & Backup",
+                url: "/c/[company]/dashboard/data-backup",
+                icon: Database,
             },
         ],
     },
@@ -182,40 +197,32 @@ export function AppSidebar({
     const { open, state } = useSidebar()
     const isIconOnly = state === "collapsed"
 
-    // Live CRM counts for sidebar badges
-    const [liveCounts, setLiveCounts] = React.useState({
-        leads: gharsetuStore.leads.length,
-        visits: gharsetuStore.siteVisits.length,
-        followUps: gharsetuStore.followUps.length,
-    })
-
-    React.useEffect(() => {
-        gharsetuStore.hydrateFromStorage()
-        const update = () => {
-            setLiveCounts({
-                leads: gharsetuStore.leads.length,
-                visits: gharsetuStore.siteVisits.length,
-                followUps: gharsetuStore.followUps.length,
-            })
-        }
-        update()
-        const unsub = gharsetuStore.subscribe(update)
-        gharsetuStore.syncFromServer()
-        return unsub
-    }, [])
+    // Reactive store subscription and unified metrics calculation
+    const { leads, siteVisits, followUps, deals } = useGharsetuStore()
+    const [mounted, setMounted] = React.useState(false)
 
     // Persisted expanded group states
-    const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>(() => {
-        if (typeof window !== "undefined") {
-            try {
-                const stored = localStorage.getItem("gharsetu_sidebar_collapsed_groups")
-                if (stored) return JSON.parse(stored)
-            } catch {
-                // fallback
-            }
+    const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({})
+
+    React.useEffect(() => {
+        setMounted(true)
+        try {
+            const stored = localStorage.getItem("gharsetu_sidebar_collapsed_groups")
+            if (stored) setCollapsedGroups(JSON.parse(stored))
+        } catch {
+            // fallback
         }
-        return {}
-    })
+    }, [])
+
+    const activeAgent = useActiveAgent()
+
+    const metrics = React.useMemo(() => {
+        return MetricsService.computeMetrics(leads, siteVisits, followUps, deals, {
+            period: "7d",
+            role: "agent",
+            currentUserName: activeAgent.name,
+        })
+    }, [leads, siteVisits, followUps, deals, activeAgent.name])
 
     const toggleGroup = (groupId: string) => {
         setCollapsedGroups((prev) => {
@@ -229,15 +236,9 @@ export function AppSidebar({
         })
     }
 
-    const userProfile = {
-        name: "Sameer Khan",
-        email: "sameer.khan@gharsetu.com",
-        avatar: "/avatars/sameer.jpg",
-    }
-
     return (
         <TooltipProvider delayDuration={150}>
-            <Sidebar variant="inset" className="bg-[#0F2F2A] text-[#CFE3DE] border-r-0 select-none" {...props}>
+            <Sidebar variant="inset" className="bg-[#0F2F2A] [&_[data-slot=sidebar-inner]]:bg-[#0F2F2A] text-[#CFE3DE] border-r-0 select-none shadow-md" {...props}>
                 {/* Header */}
                 <SidebarHeader className="border-b border-[#17564D]/50 pb-3 pt-3 bg-[#0F2F2A]">
                     <div className="flex items-center justify-between px-2">
@@ -289,14 +290,15 @@ export function AppSidebar({
                                                     pathname === resolvedUrl ||
                                                     (item.url !== "/c/[company]/dashboard" && pathname.startsWith(resolvedUrl))
                                                 const Icon = item.icon
-                                                const liveBadge =
-                                                    item.title === "Leads & Pipeline"
-                                                        ? String(liveCounts.leads)
+                                                const liveBadge = mounted
+                                                    ? (item.title === "Leads & Pipeline"
+                                                        ? String(metrics.badges.leads)
                                                         : item.title === "Site Visits"
-                                                        ? String(liveCounts.visits)
+                                                        ? String(metrics.badges.siteVisits)
                                                         : item.title === "Follow-ups"
-                                                        ? String(liveCounts.followUps)
-                                                        : item.badge
+                                                        ? String(metrics.badges.followUps)
+                                                        : item.badge)
+                                                    : item.badge
 
                                                 const buttonContent = (
                                                     <SidebarMenuButton
@@ -322,7 +324,10 @@ export function AppSidebar({
                                                                 {item.title}
                                                             </span>
                                                             {liveBadge && (
-                                                                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[#0F766E] text-[#E3F2EF] group-data-[collapsible=icon]:hidden">
+                                                                <span
+                                                                    suppressHydrationWarning
+                                                                    className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-[#0F766E] text-[#E3F2EF] group-data-[collapsible=icon]:hidden"
+                                                                >
                                                                     {liveBadge}
                                                                 </span>
                                                             )}
@@ -396,7 +401,7 @@ export function AppSidebar({
 
                 {/* Footer User */}
                 <SidebarFooter className="border-t border-[#17564D]/50 bg-[#0F2F2A] p-2">
-                    <NavUser user={userProfile} />
+                    <NavUser user={{ name: activeAgent.name, email: activeAgent.email, avatar: activeAgent.avatar }} />
                 </SidebarFooter>
             </Sidebar>
         </TooltipProvider>

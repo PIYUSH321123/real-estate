@@ -102,14 +102,14 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
     // Form State
     const [adForm, setAdForm] = useState<AdFormState>({
         platform: "facebook",
-        campaignName: "AI Back Pain Recovery Special",
-        headline: "Say Goodbye to Back Pain for Good",
-        primaryText: "Struggling with chronic back or neck pain? Our expert physiotherapists at Mumbai - Andheri West are here to help you recover. Book your personalized assessment today and take your first step toward pain-free movement.",
-        cta: "Book Appointment",
-        imageUrl: "/physio-ad-1.png",
-        destinationUrl: "https://elitephysio.in/back-pain-recovery",
-        budget: "35000",
-        targetCondition: "Back pain, Spine alignment"
+        campaignName: "Skyline Heights Luxury 3 BHK Launch",
+        headline: "Luxury 3 BHK in Baner from ₹1.45 Cr | 1,480 sqft Carpet",
+        primaryText: "Why pay ₹45,000/mo rent in Baner when you can own your dream home? Skyline Heights features expansive sundecks, Italian marble finishes, and 25+ lifestyle amenities. RERA registered (P52100024918). Schedule your private VIP site tour with zero brokerage.",
+        cta: "Book Site Visit",
+        imageUrl: "/skyline_heights.jpg",
+        destinationUrl: "https://gharsetu.in/projects/skyline-heights",
+        budget: "45000",
+        targetCondition: "HNIs, Tech Directors & Luxury Upgraders in Baner/Aundh"
     })
 
     // Chat State
@@ -117,7 +117,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
         {
             id: "msg-1",
             role: "assistant",
-            content: "Hi! I'm your AI Marketing Assistant. I can help you draft high-converting ad copy and creatives tailored for your clinic. What kind of ad campaign would you like to build today?",
+            content: "Hi! I'm your Gharsetu AI Real Estate Ad Studio assistant. I generate high-converting Meta Feed ads, Instagram Reels copy, and Google Search campaigns tailored for your property inventory. What property would you like to promote today?",
             timestamp: new Date()
         }
     ])
@@ -172,53 +172,53 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
             let responseContent = ""
             let suggestedAd: Partial<AdFormState> = {}
 
-            if (lowerPrompt.includes("knee") || lowerPrompt.includes("joint")) {
+            if (lowerPrompt.includes("baner") || lowerPrompt.includes("luxury") || lowerPrompt.includes("3 bhk") || lowerPrompt.includes("skyline")) {
                 suggestedAd = {
                     platform: "facebook",
-                    campaignName: "AI Knee Rehabilitation Campaign",
-                    headline: "Relieve Knee Pain Without Surgery",
-                    primaryText: "Stuck with stiff, aching knees? Our advanced physiotherapy treatments help restore joint mobility, rebuild strength, and get you back to active living. Schedule your diagnostic session today at Mumbai branch.",
-                    cta: "Book Appointment",
-                    imageUrl: "/physio-ad-1.png",
-                    targetCondition: "Knee pain, Arthritis",
-                    destinationUrl: "https://elitephysio.in/knee-rehab-special"
+                    campaignName: "Skyline Heights - Luxury 3 BHK Baner Launch",
+                    headline: "Own a Luxury 3 BHK in Baner · ₹1.45 Cr | 1,480 sqft",
+                    primaryText: "Why pay ₹45,000/mo rent when you can own your dream home? Skyline Heights features Italian marble, expansive sundecks, and 25+ club amenities. RERA P52100024918. Schedule your private VIP site tour with zero brokerage.",
+                    cta: "Book Site Visit",
+                    imageUrl: "/skyline_heights.jpg",
+                    targetCondition: "HNIs, Tech Directors & Luxury Upgraders in West Pune",
+                    destinationUrl: "https://gharsetu.in/projects/skyline-heights"
                 }
-                responseContent = "I've drafted a high-converting Facebook ad campaign targeted at knee pain sufferers. I've updated the headline to appeal to non-surgical treatment interest, and loaded a professional clinical rehab image in the preview."
-            } else if (lowerPrompt.includes("posture") || lowerPrompt.includes("spine") || lowerPrompt.includes("google")) {
+                responseContent = "I've drafted a high-converting Facebook ad campaign targeted at luxury homebuyers and tech executives in Baner. I've updated the headline, carpet area, and loaded the Skyline Heights architectural creative in the preview."
+            } else if (lowerPrompt.includes("hinjewadi") || lowerPrompt.includes("2 bhk") || lowerPrompt.includes("metro") || lowerPrompt.includes("google")) {
                 suggestedAd = {
                     platform: "google",
-                    campaignName: "Google Search - Posture Clinic",
-                    headline: "Professional Posture Correction Clinic",
-                    primaryText: "Experiencing neck strain or slouching? Get a comprehensive posture analysis and personalized alignment plan from our top-rated therapists. Open in Indiranagar & Bandra.",
-                    cta: "Learn More",
-                    imageUrl: "/physio-ad-2.png",
-                    targetCondition: "Posture correction, Kyphosis",
-                    destinationUrl: "https://elitephysio.in/posture-rehab"
+                    campaignName: "Google Search - Metro Square 2 BHK Hinjewadi",
+                    headline: "Ready 2 BHK Flats in Hinjewadi Phase 1 · ₹1.15 Cr All-In",
+                    primaryText: "Walk to work in Hinjewadi! Zero transit stress, 85% open spaces, and pre-sanctioned loans with SBI @8.35%. MahaRERA certified. Download complete pricing sheet & floor plans now.",
+                    cta: "Download Brochure",
+                    imageUrl: "/metro_square.jpg",
+                    targetCondition: "IT Professionals & First-time Homebuyers in Hinjewadi Phases 1-3",
+                    destinationUrl: "https://gharsetu.in/projects/metro-square"
                 }
-                responseContent = "Done! I've created a search-optimized ad configuration for Google Search. The headline focuses on professional clinic presence and local branches. You can preview the Google SERP layout on the right."
-            } else if (lowerPrompt.includes("senior") || lowerPrompt.includes("elderly") || lowerPrompt.includes("instagram")) {
+                responseContent = "Done! I've created a search-optimized Google Ad for Metro Square Hinjewadi. The headline highlights price, location, and SBI loan interest rate. You can preview the Google SERP layout on the right."
+            } else if (lowerPrompt.includes("villa") || lowerPrompt.includes("kharadi") || lowerPrompt.includes("orchid") || lowerPrompt.includes("instagram")) {
                 suggestedAd = {
                     platform: "instagram",
-                    campaignName: "Active Aging Instagram Reels",
-                    headline: "Stay Active & Pain-Free at 50+",
-                    primaryText: "Age is just a number! Our specialized, gentle physiotherapy programs help seniors maintain balance, joint health, and daily independence. Try a trial session today at Bandra East.",
-                    cta: "Sign Up",
-                    imageUrl: "/physio-ad-2.png",
-                    targetCondition: "Core strength, Balance training",
-                    destinationUrl: "https://elitephysio.in/active-aging"
+                    campaignName: "Orchid Villas 4 BHK Kharadi Elite Pre-Launch",
+                    headline: "Ultra-Luxury 4 BHK Villas in Kharadi · ₹3.2 Cr",
+                    primaryText: "Experience presidential living. Individual private villas with double-height living rooms, private lap pool, and 4-tier security. Perfect for NRI investors and corporate leaders.",
+                    cta: "Request Tour",
+                    imageUrl: "/orchid_villas.jpg",
+                    targetCondition: "Ultra-luxury Villa Buyers & Global NRI Investors",
+                    destinationUrl: "https://gharsetu.in/projects/orchid-villas"
                 }
-                responseContent = "I have drafted an Instagram ad focusing on active aging and independence. The description is tailored to modern visual layout standards. Click on the Instagram preview tab to see how it looks."
+                responseContent = "I have drafted an Instagram ad focusing on presidential villa living in Kharadi. The layout is optimized for high-net-worth real estate buyers."
             } else {
                 suggestedAd = {
                     platform: "facebook",
-                    campaignName: `AI Custom Campaign - ${promptText.substring(0, 20)}...`,
-                    headline: "Expert Physiotherapy & Pain Recovery",
-                    primaryText: `Recover faster from injuries and chronic pain. Our experienced clinic team designs custom therapy programs to get you back to 100%. Contact us to book your consultation today.`,
-                    cta: "Book Appointment",
-                    imageUrl: "/physio-ad-1.png",
-                    targetCondition: "General physio, Pain recovery"
+                    campaignName: `AI Real Estate Campaign - ${promptText.substring(0, 20)}...`,
+                    headline: "Premium Pune Residences with Gharsetu Advisory",
+                    primaryText: `Find verified premium apartments and villas across Pune with zero brokerage assistance. Pre-screened RERA compliance and exclusive developer launch pricing. Contact our advisory desk today.`,
+                    cta: "Explore Properties",
+                    imageUrl: "/green_acres.jpg",
+                    targetCondition: "Pune Real Estate Buyers & Investors"
                 }
-                responseContent = `I have drafted a custom campaign for you based on: "${promptText}". I have updated the ad form fields. You can refine the text directly in the editor or ask me to write a different hook!`
+                responseContent = `I have drafted a custom real estate campaign for you based on: "${promptText}". I have updated the ad form fields. You can refine the text directly in the editor or ask me to write a different hook!`
             }
 
             // Update form
@@ -289,31 +289,31 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
 
     // Suggested prompts chips
     const promptChips = [
-        "Knee Rehab ad for Facebook",
-        "Google ad for back pain clinic",
-        "Active aging program for Instagram"
+        "Luxury 3 BHK Meta Ad",
+        "Hinjewadi 2 BHK Google Search Ad",
+        "Orchid Villas Instagram Reel Ad"
     ]
 
     // Render Platform Preview Mockups
     const renderPreview = () => {
         const { platform, headline, primaryText, cta, imageUrl, destinationUrl } = adForm
-        const displayDomain = "elitephysio.in"
+        const displayDomain = "gharsetu.in"
 
         if (platform === "facebook") {
             return (
                 <div className="w-full bg-white dark:bg-zinc-950 rounded-lg border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden text-zinc-900 dark:text-zinc-100 max-w-md mx-auto transition-all duration-300">
                     {/* Header */}
                     <div className="flex items-center px-4 py-3 gap-2.5">
-                        <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary text-sm">
-                            EP
+                        <div className="h-10 w-10 rounded-full bg-[#E3F2EF] text-[#0F766E] flex items-center justify-center font-bold text-sm">
+                            GH
                         </div>
                         <div>
                             <div className="font-semibold text-sm hover:underline cursor-pointer flex items-center gap-1">
-                                Elite Physio Center
+                                Gharsetu Realty Hub
                                 <Check className="h-3 w-3 fill-blue-500 text-white rounded-full bg-blue-500 p-[1px]" />
                             </div>
                             <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-                                Sponsored · <span>Public</span>
+                                Sponsored · <span>Verified Partner</span>
                             </div>
                         </div>
                     </div>
@@ -361,13 +361,13 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     <div className="flex items-center justify-between px-3 py-2.5">
                         <div className="flex items-center gap-2">
                             <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-yellow-500 to-purple-600 p-[2px]">
-                                <div className="h-full w-full rounded-full bg-white dark:bg-zinc-950 flex items-center justify-center font-bold text-xs text-primary">
-                                    EP
+                                <div className="h-full w-full rounded-full bg-white dark:bg-zinc-950 flex items-center justify-center font-bold text-xs text-[#0F766E]">
+                                    GH
                                 </div>
                             </div>
                             <div>
                                 <div className="font-semibold text-xs hover:underline cursor-pointer">
-                                    elite_physio_center
+                                    gharsetu_realty
                                 </div>
                                 <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
                                     Sponsored
@@ -397,7 +397,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     {/* Caption & Comments */}
                     <div className="p-3 text-xs leading-normal">
                         <div className="flex items-start gap-1">
-                            <span className="font-bold hover:underline cursor-pointer">elite_physio_center</span>
+                            <span className="font-bold hover:underline cursor-pointer">gharsetu_realty</span>
                             <span className="text-zinc-800 dark:text-zinc-200 whitespace-pre-line flex-1">
                                 {primaryText}
                             </span>
@@ -437,15 +437,15 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     <div className="grid grid-cols-2 gap-x-6 gap-y-2 mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-900 text-xs">
                         <div>
                             <span className="text-blue-700 dark:text-blue-400 hover:underline cursor-pointer font-medium block">
-                                Book Assessment Online
+                                Book VIP Site Tour
                             </span>
-                            <span className="text-zinc-400 dark:text-zinc-500 block">Schedule a slot in under 2 minutes.</span>
+                            <span className="text-zinc-400 dark:text-zinc-500 block">Complimentary AC cab pickup &amp; drop.</span>
                         </div>
                         <div>
                             <span className="text-blue-700 dark:text-blue-400 hover:underline cursor-pointer font-medium block">
-                                Meet Our Specialists
+                                Download Floor Plans &amp; Pricing
                             </span>
-                            <span className="text-zinc-400 dark:text-zinc-500 block">Over 15+ years expert clinical experience.</span>
+                            <span className="text-zinc-400 dark:text-zinc-500 block">Official RERA carpet area &amp; cost sheets.</span>
                         </div>
                     </div>
                 </div>

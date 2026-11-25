@@ -78,7 +78,7 @@ export function Footer({ companySlug = "gharsetu" }: FooterProps) {
                 <a href="#faq">Questions &amp; FAQs</a>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/dashboard`}>Agent CRM Portal →</Link>
+                <Link href={`/c/${companySlug}/login`}>Agent CRM Portal →</Link>
               </li>
             </ul>
           </div>

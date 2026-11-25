@@ -6,6 +6,8 @@
 
 @theme inline {
   --color-brand-primary: var(--brand-primary, #f97316);
+  --sidebar-width: 260px;
+  --sidebar-width-icon: 64px;
   --color-brand-primary-hover: var(--brand-primary-hover, #ea580c);
   --color-brand-bg-light: var(--brand-bg-light, #ffedd5);
   --color-brand-bg-light-hover: var(--brand-bg-light-hover, #fed7aa);
@@ -13,6 +15,8 @@
   --color-brand-gradient-end: var(--brand-gradient-end, #dc2626);
   --color-brand-text-accent: var(--brand-text-accent, #ea580c);
   --color-brand-primary: var(--brand-primary, #f97316);
+  --sidebar-width: 260px;
+  --sidebar-width-icon: 64px;
   --color-brand-primary-hover: var(--brand-primary-hover, #ea580c);
   --color-brand-bg-light: var(--brand-bg-light, #ffedd5);
   --color-brand-bg-light-hover: var(--brand-bg-light-hover, #fed7aa);

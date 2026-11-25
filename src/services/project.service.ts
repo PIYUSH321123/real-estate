@@ -295,7 +295,11 @@ export async function getAllProjectsWithDetails() {
       };
     });
   } catch (error) {
-    console.error("Error in getAllProjectsWithDetails:", error);
+    if ((error as any)?.code === "ECONNREFUSED" || !process.env.DATABASE_URL) {
+      console.info("Database offline: Projects directory is using fallback data.");
+    } else {
+      console.error("Error in getAllProjectsWithDetails:", (error as Error)?.message || error);
+    }
     return [];
   }
 }

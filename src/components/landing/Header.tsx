@@ -76,10 +76,10 @@ export function Header({ companySlug = "gharsetu" }: HeaderProps) {
 
           <Link
             className="gh-crm-link"
-            href={crmUrl}
+            href={`/c/${companySlug}/login`}
             aria-label="Open Agent CRM Portal"
           >
-            Agent CRM portal
+            Agent CRM portal →
           </Link>
         </div>
       </div>

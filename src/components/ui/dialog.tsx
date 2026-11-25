@@ -70,15 +70,14 @@ function DialogContent({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button
-              variant="ghost"
-              className="absolute top-2 right-2"
-              size="icon-sm"
+            <button
+              type="button"
+              className="absolute top-4 right-4 h-7 w-7 rounded-lg flex items-center justify-center text-[#5B6B65] hover:text-[#14211C] bg-[#F6F7F5] hover:bg-[#EEF1EF] border border-[#E3E7E4] shadow-2xs transition-all cursor-pointer"
+              aria-label="Close"
             >
-              <XIcon
-              />
+              <XIcon className="size-4" />
               <span className="sr-only">Close</span>
-            </Button>
+            </button>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

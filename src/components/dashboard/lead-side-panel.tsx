@@ -27,6 +27,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Lead } from "@/types/real-estate"
+import { gharsetuStore } from "@/lib/mock/store"
 import { toast } from "sonner"
 
 interface LeadSidePanelProps {
@@ -42,19 +43,21 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
 
   const [newNote, setNewNote] = React.useState("")
 
-  if (!lead) return null
+  const activities = React.useMemo(() => {
+    if (!lead) return []
+    return gharsetuStore.getActivitiesForLead(lead.id) || lead.activities || []
+  }, [lead?.id, lead?.activities])
 
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newNote) return
+    if (!lead || !newNote.trim()) return
 
-    if (!lead.activities) lead.activities = []
-    lead.activities.unshift({
-      id: `act-${Date.now()}`,
+    gharsetuStore.addActivity({
+      leadId: lead.id,
       type: "note",
       title: "Agent Note",
-      description: newNote,
-      timestamp: "Just now",
+      description: newNote.trim(),
+      createdByName: "Sameer Khan",
     })
 
     setNewNote("")
@@ -66,8 +69,16 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-[460px] bg-white p-0 flex flex-col justify-between border-l border-[#E3E7E4] shadow-2xl">
-        {/* Header */}
-        <div className="p-6 border-b border-[#EEF1EF] bg-[#F6F7F5]">
+        {!lead ? (
+          <div className="p-8 text-center text-xs text-[#8A9993] flex flex-col items-center justify-center h-full">
+            <User className="size-8 text-[#0F766E]/40 mb-2" />
+            <SheetTitle className="text-sm font-bold text-[#14211C]">No Lead Selected</SheetTitle>
+            <SheetDescription className="text-xs text-[#5B6B65] mt-1">Select a lead from the pipeline to inspect details.</SheetDescription>
+          </div>
+        ) : (
+          <>
+            {/* Header */}
+            <div className="p-6 border-b border-[#EEF1EF] bg-[#F6F7F5]">
           <div className="flex items-start justify-between gap-3 mb-2">
             <div>
               <div className="flex items-center gap-2">
@@ -149,12 +160,19 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
               Recent Activity Timeline
             </div>
             <div className="flex flex-col gap-2.5 pl-2 border-l-2 border-[#E3E7E4]">
-              {lead.activities?.map((act) => (
+              {activities.map((act) => (
                 <div key={act.id} className="relative pl-3">
                   <span className="absolute -left-[17px] top-1 size-2 rounded-full bg-[#0F766E]" />
                   <div className="font-semibold text-[#14211C]">{act.title}</div>
                   <div className="text-[#5B6B65] leading-relaxed mt-0.5">{act.description}</div>
-                  <span className="text-[10px] text-[#8A9993] block mt-0.5">{act.timestamp}</span>
+                  <span className="text-[10px] text-[#8A9993] block mt-0.5">
+                    {new Date(act.createdAt).toLocaleDateString("en-IN", {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
                 </div>
               ))}
             </div>
@@ -203,6 +221,8 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
             <ExternalLink className="size-3.5" />
           </Button>
         </div>
+        </>
+        )}
       </SheetContent>
     </Sheet>
   )

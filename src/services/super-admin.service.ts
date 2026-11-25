@@ -31,7 +31,11 @@ export async function getSuperAdminDashboardData() {
       })),
     };
   } catch (error) {
-    console.warn("Database offline, using mockup data for Super Admin Panel:", error);
+    if ((error as any)?.code === "ECONNREFUSED" || !process.env.DATABASE_URL) {
+      console.info("Database offline: Super Admin Panel is using mock data.");
+    } else {
+      console.warn("Database error for Super Admin Panel:", (error as Error)?.message || error);
+    }
     return {
       success: false,
       companies: [

@@ -26,69 +26,69 @@ interface AdSet {
 const mockAdSets: AdSet[] = [
     {
         id: "adset-1",
-        title: "Telehealth Launch",
+        title: "Skyline Heights Luxury 3 BHK Baner",
         platforms: "Facebook & Instagram",
         status: "Active",
-        endDate: "Ends Feb 14, 2025",
+        endDate: "Ends Dec 31, 2026",
         impressions: "312,400",
         clicks: "9,372",
         ctr: "3.0%",
-        imageSrc: "/physio-ad-1.png"
+        imageSrc: "/skyline_heights.jpg"
     },
     {
         id: "adset-2",
-        title: "Heart Health App",
+        title: "Metro Square 2 BHK Hinjewadi Tech Fast-Track",
         platforms: "Facebook & Google Display",
         status: "Active",
-        endDate: "Ends Mar 30, 2025",
+        endDate: "Ends Jan 15, 2027",
         impressions: "198,750",
         clicks: "5,963",
         ctr: "3.0%",
-        imageSrc: "/physio-ad-2.png"
+        imageSrc: "/metro_square.jpg"
     },
     {
         id: "adset-3",
-        title: "Wellness Program Q4",
-        platforms: "Instagram & Email",
-        status: "Paused",
-        endDate: "Ended Dec 31, 2024",
+        title: "Orchid Villas Kharadi Luxury 4 BHK",
+        platforms: "Instagram & Meta Feed",
+        status: "Active",
+        endDate: "Ends Feb 28, 2027",
         impressions: "156,200",
         clicks: "4,218",
         ctr: "2.7%",
-        imageSrc: "/physio-ad-1.png"
+        imageSrc: "/orchid_villas.jpg"
     },
     {
         id: "adset-4",
-        title: "Prenatal Care — West Coast",
-        platforms: "Facebook & Instagram",
+        title: "Green Acres Lonavala Farmhouse Plots",
+        platforms: "Google Display & WhatsApp",
         status: "Active",
-        endDate: "Ends Apr 15, 2025",
+        endDate: "Ends Dec 15, 2026",
         impressions: "89,400",
         clicks: "2,859",
         ctr: "3.2%",
-        imageSrc: "/physio-ad-2.png"
+        imageSrc: "/green_acres.jpg"
     },
     {
         id: "adset-5",
-        title: "Seniors 65+ — National",
-        platforms: "Google Display & Email",
-        status: "Draft",
-        endDate: "Not started",
-        impressions: "--",
-        clicks: "--",
-        ctr: "--",
-        imageSrc: "/physio-ad-1.png"
+        title: "Riverside 1 BHK Hadapsar Tech Starter",
+        platforms: "Facebook & Instagram",
+        status: "Paused",
+        endDate: "Ended Oct 31, 2026",
+        impressions: "112,500",
+        clicks: "3,820",
+        ctr: "3.4%",
+        imageSrc: "/riverside_1bhk.jpg"
     },
     {
         id: "adset-6",
-        title: "Diabetes Care Management",
-        platforms: "Facebook & Instagram",
+        title: "Lake View Plots Lonavala Scenic Land",
+        platforms: "Meta Ads & WhatsApp",
         status: "Active",
-        endDate: "Ends May 1, 2025",
+        endDate: "Ends Jan 31, 2027",
         impressions: "90,541",
         clicks: "2,407",
         ctr: "2.66%",
-        imageSrc: "/physio-ad-2.png"
+        imageSrc: "/lake_view_plots.jpg"
     }
 ]
 
@@ -113,9 +113,9 @@ export default function AiAdStudioDashboardPage() {
                     {/* Header */}
                     <div className={`pr-4 lg:pr-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition-[padding] duration-200 ${isCollapsed ? "pl-16 md:pl-20" : "pl-4 lg:pl-6"}`}>
                         <div>
-                            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Ad Sets</h1>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Ad Sets &amp; Campaigns</h1>
                             <p className="text-sm text-muted-foreground mt-1">
-                                Manage and launch your health marketing campaigns
+                                Manage and launch your real estate marketing campaigns across Meta, Google &amp; WhatsApp
                             </p>
                         </div>
                         <div className="flex items-center gap-3">
