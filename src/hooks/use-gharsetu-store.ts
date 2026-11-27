@@ -1,6 +1,7 @@
 import { useSyncExternalStore, useCallback } from "react";
 import { gharsetuStore } from "@/lib/mock/store";
 import { Lead, Contact, Activity, AuditLog, SiteVisit, FollowUpTask, Property, Deal, NotificationItem, CoBrokingListing, DocumentItem } from "@/types/real-estate";
+import { ConsentRecord, OptOutRecord, ComplianceLog, NumberRouteItem, ComplianceStats } from "@/types/compliance";
 
 /**
  * Modern React 19 safe subscription hook for GharsetuStore.
@@ -77,6 +78,36 @@ export function useGharsetuStore() {
     () => gharsetuStore.documents
   );
 
+  const consents = useSyncExternalStore<ConsentRecord[]>(
+    subscribe,
+    () => gharsetuStore.consents,
+    () => gharsetuStore.consents
+  );
+
+  const optOuts = useSyncExternalStore<OptOutRecord[]>(
+    subscribe,
+    () => gharsetuStore.optOuts,
+    () => gharsetuStore.optOuts
+  );
+
+  const complianceLogs = useSyncExternalStore<ComplianceLog[]>(
+    subscribe,
+    () => gharsetuStore.complianceLogs,
+    () => gharsetuStore.complianceLogs
+  );
+
+  const numberRoutes = useSyncExternalStore<NumberRouteItem[]>(
+    subscribe,
+    () => gharsetuStore.numberRoutes,
+    () => gharsetuStore.numberRoutes
+  );
+
+  const complianceStats = useSyncExternalStore<ComplianceStats>(
+    subscribe,
+    () => gharsetuStore.complianceStats,
+    () => gharsetuStore.complianceStats
+  );
+
   return {
     contacts,
     leads,
@@ -89,6 +120,11 @@ export function useGharsetuStore() {
     notifications,
     coBrokingListings,
     documents,
+    consents,
+    optOuts,
+    complianceLogs,
+    numberRoutes,
+    complianceStats,
     store: gharsetuStore,
   };
 }

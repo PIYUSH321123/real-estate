@@ -1,190 +1,211 @@
-"use client"
+"use client";
 
-import * as React from "react"
-import { useParams, useRouter } from "next/navigation"
+import * as React from "react";
+import { useParams, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
   Calendar,
   CheckCircle2,
   Clock,
   Compass,
+  FileCheck2,
   FileText,
   Flame,
+  Globe,
+  History,
   Home,
+  Layers,
   Mail,
   MapPin,
   MessageSquare,
   Phone,
+  PhoneCall,
   Plus,
   Send,
+  Shield,
+  ShieldCheck,
   Sparkles,
   Tag,
   User,
+  UserCheck,
   Users,
   XCircle,
   Zap,
-} from "lucide-react"
+} from "lucide-react";
 
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
-import { toast } from "sonner"
-import { gharsetuStore } from "@/lib/mock/store"
+} from "@/components/ui/select";
+import { toast } from "sonner";
+import { gharsetuStore } from "@/lib/mock/store";
 import {
   ALL_LEAD_STAGES,
+  PROPPILOT_STAGES,
   ChatterMessage,
   CrmActivity,
   Lead,
   LeadStage,
   Property,
-} from "@/types/real-estate"
-import { useActiveAgent, useAgentList } from "@/hooks/use-active-agent"
-import { ActivityList } from "@/components/dashboard/chatter/activity-list"
-import { ScheduleActivityDialog } from "@/components/dashboard/chatter/schedule-activity-dialog"
-import { LeadChatter } from "@/components/dashboard/chatter/lead-chatter"
-import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-modal"
+  PropPilotStage,
+} from "@/types/real-estate";
+import { useActiveAgent, useAgentList } from "@/hooks/use-active-agent";
+import { ActivityList } from "@/components/dashboard/chatter/activity-list";
+import { ScheduleActivityDialog } from "@/components/dashboard/chatter/schedule-activity-dialog";
+import { LeadChatter } from "@/components/dashboard/chatter/lead-chatter";
+import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-modal";
+import { toE164 } from "@/lib/utils/phone-normalize";
+import { matchPropertiesForLead } from "@/lib/services/property-matching";
 
 export default function LeadDetailPage() {
-  const params = useParams()
-  const router = useRouter()
+  const params = useParams();
+  const router = useRouter();
   const companySlug =
-    (Array.isArray(params.company) ? params.company[0] : params.company) || "demo"
-  const leadId = (Array.isArray(params.id) ? params.id[0] : params.id) || "lead-3"
+    (Array.isArray(params.company) ? params.company[0] : params.company) || "demo";
+  const leadId = (Array.isArray(params.id) ? params.id[0] : params.id) || "lead-3";
 
-  const activeAgent = useActiveAgent()
-  const agents = useAgentList()
+  const activeAgent = useActiveAgent();
+  const agents = useAgentList();
 
   // Subscribe to store updates
-  const [storeTick, setStoreTick] = React.useState(0)
+  const [storeTick, setStoreTick] = React.useState(0);
   React.useEffect(() => {
     return gharsetuStore.subscribe(() => {
-      setStoreTick((t) => t + 1)
-    })
-  }, [])
+      setStoreTick((t) => t + 1);
+    });
+  }, []);
 
   // Find lead by ID
   const lead: Lead | null = React.useMemo(() => {
-    return (
-      gharsetuStore.leads.find((l) => l.id === leadId) || null
-    )
-  }, [leadId, storeTick])
+    return gharsetuStore.leads.find((l) => l.id === leadId) || null;
+  }, [leadId, storeTick]);
 
   // Chatter & Activities State
-  const [activities, setActivities] = React.useState<CrmActivity[]>([])
-  const [chatterMessages, setChatterMessages] = React.useState<ChatterMessage[]>([])
-  const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false)
-  const [lostModalOpen, setLostModalOpen] = React.useState(false)
+  const [activities, setActivities] = React.useState<CrmActivity[]>([]);
+  const [chatterMessages, setChatterMessages] = React.useState<ChatterMessage[]>([]);
+  const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false);
+  const [lostModalOpen, setLostModalOpen] = React.useState(false);
 
   // Fetch / Sync Activities & Chatter
   const refreshChatterAndActivities = React.useCallback(() => {
-    if (!lead) return
-    const acts = gharsetuStore.getCrmActivitiesForLead(lead.id)
-    const chats = gharsetuStore.getChatterForLead(lead.id)
-    setActivities([...acts])
-    setChatterMessages([...chats])
-  }, [lead?.id])
+    if (!lead) return;
+    const acts = gharsetuStore.getCrmActivitiesForLead(lead.id);
+    const chats = gharsetuStore.getChatterForLead(lead.id);
+    setActivities([...acts]);
+    setChatterMessages([...chats]);
+  }, [lead?.id]);
 
   React.useEffect(() => {
-    refreshChatterAndActivities()
-  }, [refreshChatterAndActivities, storeTick])
+    refreshChatterAndActivities();
+  }, [refreshChatterAndActivities, storeTick]);
 
-  // AI Next Action
-  const [executedAction, setExecutedAction] = React.useState(false)
+  // AI Next Action Trigger
+  const [executedAction, setExecutedAction] = React.useState(false);
   const handleDoItForMe = () => {
-    if (!lead) return
-    setExecutedAction(true)
+    if (!lead) return;
+    setExecutedAction(true);
     gharsetuStore.addChatterMessage({
       leadId: lead.id,
       type: "system_log",
       channel: "system",
-      content: `AI Action Executed by ${activeAgent.name}: Sent 2 loan partner options and dispatched AC cab pickup for Saturday 11:00 AM.`,
+      content: `AI Action Executed by ${activeAgent.name}: Sent 2 pre-sanctioned loan options and dispatched AC cab pickup for site visit.`,
       authorName: activeAgent.name,
-    })
+    });
     toast.success("AI Action Executed Successfully", {
       description: "Dispatched loan partner options and calendar invite on WhatsApp.",
-    })
-    refreshChatterAndActivities()
-  }
+    });
+    refreshChatterAndActivities();
+  };
 
   // Handle Stage Change
   const handleStageSelect = async (newStage: LeadStage) => {
-    if (!lead) return
-    if (newStage === lead.status) return
+    if (!lead || newStage === lead.status) return;
 
     if (newStage === "Lost") {
-      setLostModalOpen(true)
-      return
+      setLostModalOpen(true);
+      return;
     }
 
-    try {
-      const res = await fetch(`/api/leads/${lead.id}/stage`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          newStage,
-          actorName: activeAgent.name,
-          actorRole: activeAgent.role,
-        }),
-      })
+    const res = gharsetuStore.moveLeadStage(
+      lead.id,
+      newStage,
+      activeAgent.name,
+      activeAgent.role as any
+    );
 
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Failed to update stage")
-
+    if (res.success) {
       toast.success(`Stage Updated: ${newStage}`, {
         description: `Lead moved from ${lead.status} to ${newStage}.`,
-      })
-      refreshChatterAndActivities()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update stage")
+      });
+      if (newStage === "Booked / Won" || newStage === "Won") {
+        toast.success("Deal Booked & Won! 🏆", {
+          description: "Revenue opportunity closed and registered in store.",
+        });
+      }
+      refreshChatterAndActivities();
+    } else {
+      toast.error(res.message || "Failed to update stage");
     }
-  }
+  };
 
   // Handle Lost Confirmation from Modal
   const handleConfirmLost = async (reasonCode: string, reasonLabel: string, feedback: string) => {
-    if (!lead) return
-    const res = await fetch(`/api/leads/${lead.id}/stage`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        newStage: "Lost",
-        actorName: activeAgent.name,
-        actorRole: activeAgent.role,
-        lostReason: reasonLabel,
-        lostFeedback: feedback,
-      }),
-    })
+    if (!lead) return;
+    const res = gharsetuStore.moveLeadStage(
+      lead.id,
+      "Lost",
+      activeAgent.name,
+      activeAgent.role as any,
+      reasonLabel,
+      feedback
+    );
 
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || "Failed to mark deal as lost")
+    if (res.success) {
+      toast.success("Deal Marked as Lost", {
+        description: `Reason recorded: ${reasonLabel}`,
+      });
+      refreshChatterAndActivities();
+    } else {
+      toast.error(res.message || "Failed to mark as lost");
+    }
+  };
 
-    toast.success("Deal Marked as Lost", {
-      description: `Reason recorded: ${reasonLabel}`,
-    })
-    refreshChatterAndActivities()
-  }
+  // Matched Properties via PI-2 Matching Engine
+  const matchedPropertyResults = React.useMemo(() => {
+    if (!lead) return [];
+    return matchPropertiesForLead(lead, gharsetuStore.properties).slice(0, 3);
+  }, [lead, storeTick]);
 
-  // Matched Properties for left column
-  const matchedProperties = React.useMemo(() => {
-    return gharsetuStore.properties.slice(0, 2)
-  }, [storeTick])
+  // Consent & Compliance Info
+  const consentInfo = React.useMemo(() => {
+    if (!lead) return null;
+    const phoneE164 = toE164(lead.mobile);
+    const rec = gharsetuStore.consents.find(
+      (c) =>
+        (toE164(c.phone_e164) === phoneE164 || c.contactId === lead.contactId) &&
+        c.status === "active"
+    );
+    return rec;
+  }, [lead, storeTick]);
 
-  // Primary stages excluding Lost
-  const pipelineStages: LeadStage[] = [
+  // Primary stages for the progression bar (excluding Lost)
+  const progressionStages: PropPilotStage[] = [
     "New",
     "Contacted",
     "Qualified",
-    "Site visit scheduled",
-    "Visited",
+    "Site Visit Scheduled",
+    "Site Visit Done",
     "Negotiation",
-    "Booking",
-    "Won",
-  ]
+    "Booked / Won",
+    "Nurture",
+  ];
 
   if (!lead) {
     return (
@@ -194,7 +215,7 @@ export default function LeadDetailPage() {
         </div>
         <h2 className="text-xl font-bold text-[#14211C]">Lead Not Found</h2>
         <p className="text-xs text-[#5B6B65] mt-1 mb-6 max-w-sm">
-          The requested lead does not exist in your pipeline or may have been cleared.
+          The requested lead does not exist in your pipeline or may have been deleted.
         </p>
         <Button
           onClick={() => router.push(`/c/${companySlug}/dashboard/leads`)}
@@ -204,12 +225,17 @@ export default function LeadDetailPage() {
           <span>Back to Leads Pipeline</span>
         </Button>
       </div>
-    )
+    );
   }
+
+  const phoneE164 = toE164(lead.mobile);
+  const budgetPaiseFormatted =
+    lead.budgetPaise ||
+    (lead.budgetDisplay.includes("Cr") ? 1200000000 : 90000000);
 
   return (
     <div className="flex-1 p-4 sm:p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-5">
-      {/* ================= TOP NAVIGATION BAR ================= */}
+      {/* ================= TOP NAVIGATION BAR (Screen W6) ================= */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-4 rounded-2xl border border-[#E3E7E4] shadow-xs">
         <div className="flex items-center gap-3">
           <Button
@@ -227,20 +253,25 @@ export default function LeadDetailPage() {
                 {lead.name}
               </h1>
               <span
-                className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${lead.status === "Won"
+                className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                  lead.status === "Won" || lead.status === "Booked / Won"
                     ? "bg-emerald-100 text-emerald-800"
                     : lead.status === "Lost"
-                      ? "bg-rose-100 text-rose-800"
-                      : "bg-[#E3F2EF] text-[#0B4F49]"
-                  }`}
+                    ? "bg-rose-100 text-rose-800"
+                    : "bg-[#E3F2EF] text-[#0B4F49]"
+                }`}
               >
                 {lead.status}
               </span>
               <span className="text-xs text-[#5B6B65]">· Lead #{lead.id}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span>15m SLA Healthy</span>
+              </span>
             </div>
-            <p className="text-xs text-[#5B6B65] mt-0.5 flex items-center gap-2">
+            <p className="text-xs text-[#5B6B65] mt-0.5 flex items-center gap-2 flex-wrap">
               <span>Assigned: <strong className="text-[#14211C]">{lead.assignedAgent}</strong></span>
-              <span>· Phone: <strong className="text-[#14211C]">{lead.mobile}</strong></span>
+              <span>· Phone (E.164): <strong className="text-[#14211C] font-mono">{phoneE164}</strong></span>
               <span>· Source: <strong>{lead.source}</strong></span>
             </p>
           </div>
@@ -283,28 +314,29 @@ export default function LeadDetailPage() {
 
       {/* ================= INTERACTIVE STAGE PROGRESSION BAR ================= */}
       <div className="bg-white p-3 rounded-2xl border border-[#E3E7E4] shadow-xs flex items-center justify-between gap-2 overflow-x-auto">
-        <div className="flex items-center gap-1.5 flex-1 min-w-[680px]">
-          {pipelineStages.map((stg, idx) => {
-            const currentIdx = pipelineStages.indexOf(lead.status as LeadStage)
-            const isCompleted = currentIdx >= idx
-            const isCurrent = lead.status === stg
+        <div className="flex items-center gap-1.5 flex-1 min-w-[760px]">
+          {progressionStages.map((stg, idx) => {
+            const currentIdx = progressionStages.indexOf(lead.status as PropPilotStage);
+            const isCompleted = currentIdx >= idx;
+            const isCurrent = lead.status === stg;
 
             return (
               <button
                 key={stg}
                 type="button"
                 onClick={() => handleStageSelect(stg)}
-                className={`flex-1 py-2 px-2 text-center text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 ${isCurrent
+                className={`flex-1 py-2 px-2 text-center text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  isCurrent
                     ? "bg-[#0F766E] text-white shadow-xs"
                     : isCompleted
-                      ? "bg-[#E3F2EF] text-[#0B4F49] hover:bg-[#D4EBE7]"
-                      : "bg-[#F6F7F5] text-[#5B6B65] hover:bg-[#EEF1EF] hover:text-[#14211C]"
-                  }`}
+                    ? "bg-[#E3F2EF] text-[#0B4F49] hover:bg-[#D4EBE7]"
+                    : "bg-[#F6F7F5] text-[#5B6B65] hover:bg-[#EEF1EF] hover:text-[#14211C]"
+                }`}
               >
                 {isCompleted && !isCurrent && <CheckCircle2 className="size-3 text-[#0F766E]" />}
                 <span className="truncate">{stg}</span>
               </button>
-            )
+            );
           })}
         </div>
 
@@ -312,10 +344,11 @@ export default function LeadDetailPage() {
         <button
           type="button"
           onClick={() => handleStageSelect("Lost")}
-          className={`py-2 px-3 text-xs font-bold rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${lead.status === "Lost"
+          className={`py-2 px-3 text-xs font-bold rounded-lg transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            lead.status === "Lost"
               ? "bg-[#8F2A1D] text-white shadow-xs"
               : "border border-rose-200 text-rose-700 bg-rose-50 hover:bg-rose-100"
-            }`}
+          }`}
         >
           <XCircle className="size-3.5" />
           <span>Lost</span>
@@ -326,7 +359,7 @@ export default function LeadDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* ================= LEFT COLUMN: 60% (7 cols on lg) ================= */}
         <div className="lg:col-span-7 flex flex-col gap-5">
-          {/* 1. Customer Preferences & Details Card */}
+          {/* 1. Customer Requirement & Preferences Card */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
               <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
@@ -334,7 +367,7 @@ export default function LeadDetailPage() {
                 Customer Requirement &amp; Preferences
               </h2>
               <span className="text-[11px] font-semibold text-[#5B6B65]">
-                MahaRERA Verified Enquiry
+                MahaRERA Verified Contact
               </span>
             </div>
 
@@ -351,6 +384,9 @@ export default function LeadDetailPage() {
                 <span className="font-bold text-[#0F766E] text-sm mt-0.5 block">
                   {lead.budgetDisplay}
                 </span>
+                <span className="text-[10px] text-muted-foreground font-mono block">
+                  ({budgetPaiseFormatted.toLocaleString("en-IN")} paise)
+                </span>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
@@ -361,23 +397,23 @@ export default function LeadDetailPage() {
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
-                <span className="text-[11px] text-[#5B6B65] block">Possession Horizon</span>
-                <span className="font-semibold text-[#14211C] mt-0.5 block">
-                  Ready Possession / 6 Mo
+                <span className="text-[11px] text-[#5B6B65] block">Buying Timeline</span>
+                <span className="font-semibold text-[#14211C] mt-0.5 block capitalize">
+                  {lead.timeline ? lead.timeline.replace("_", " ") : "Immediate (< 30 days)"}
                 </span>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
                 <span className="text-[11px] text-[#5B6B65] block">Purchase Intent</span>
-                <span className="font-semibold text-[#14211C] mt-0.5 block">
-                  Self-Use Family Home
+                <span className="font-semibold text-[#14211C] mt-0.5 block capitalize">
+                  {lead.purpose === "investment" ? "Investment / Rental Yield" : "Self-Use Family Home"}
                 </span>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
-                <span className="text-[11px] text-[#5B6B65] block">Financing Method</span>
+                <span className="text-[11px] text-[#5B6B65] block">Home Loan Financing</span>
                 <span className="font-semibold text-[#14211C] mt-0.5 block">
-                  Bank Home Loan (HDFC)
+                  {lead.loanNeeded !== false ? "Required (HDFC Bank Pre-approved)" : "Self-Funded"}
                 </span>
               </div>
             </div>
@@ -414,20 +450,116 @@ export default function LeadDetailPage() {
             )}
           </Card>
 
-          {/* 2. Property Interests & Shortlisted Project Matches */}
+          {/* 2. Consent & Compliance Gate Summary Card (TRAI / DPDP) */}
+          <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
+            <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
+              <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
+                <ShieldCheck className="size-4 text-emerald-600" />
+                <span>Affirmative Consent &amp; TRAI Compliance Proof</span>
+              </h2>
+              <span className="text-[11px] font-mono text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                Text Proof {consentInfo?.proof?.text_version || "v3"} Active
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                <span className="text-[10px] text-[#5B6B65] block">AI Calling Consent</span>
+                <span className="font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
+                  <CheckCircle2 className="size-3" />
+                  Verified Active
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                <span className="text-[10px] text-[#5B6B65] block">WhatsApp Messaging</span>
+                <span className="font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
+                  <CheckCircle2 className="size-3" />
+                  Subscribed
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                <span className="text-[10px] text-[#5B6B65] block">TRAI NDNC Registry</span>
+                <span className="font-bold text-[#14211C] mt-0.5 block">
+                  Service Overridden
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                <span className="text-[10px] text-[#5B6B65] block">Calling Window</span>
+                <span className="font-bold text-[#0F766E] mt-0.5 block">
+                  09:00 - 21:00 IST
+                </span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[#5B6B65] pt-0.5">
+              Opt-in captured via {consentInfo?.source || `${lead.source} digital form`}. IP: {consentInfo?.proof?.ip || "103.212.144.12"}. Customer can opt-out at any time by saying &quot;stop&quot; or texting STOP.
+            </p>
+          </Card>
+
+          {/* 3. Multi-touch Enquiry History (LM-1) */}
+          <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
+            <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
+              <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
+                <History className="size-4 text-[#0F766E]" />
+                <span>Multi-touch Enquiries History ({lead.enquiries?.length || 1})</span>
+              </h2>
+              <span className="text-[11px] text-[#5B6B65]">
+                Deduplicated on {phoneE164}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {(lead.enquiries || [
+                {
+                  id: "enq-init",
+                  leadId: lead.id,
+                  source: lead.source,
+                  sourceRef: `${lead.source} inbound enquiry`,
+                  budgetDisplay: lead.budgetDisplay,
+                  createdAt: lead.createdAt,
+                },
+              ]).map((enq, i) => (
+                <div
+                  key={enq.id || i}
+                  className="p-3 rounded-xl border border-[#EEF1EF] bg-[#F8F9F8] flex items-center justify-between text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#14211C]">{enq.source}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border font-mono">
+                        {enq.budgetDisplay || lead.budgetDisplay}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5B6B65]">
+                      {enq.sourceRef || `Inquiry for ${enq.propertyTitle || lead.bhk} in ${lead.locality}`}
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap">
+                    {new Date(enq.createdAt).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      timeZone: "Asia/Kolkata",
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* 4. Verified Inventory Matches (PI-2 Matching Engine) */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
             <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
               <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
                 <Home className="size-4 text-[#0F766E]" />
-                Property Interests &amp; Verified Inventory Matches
+                Verified Property Matches (PI-2)
               </h2>
               <span className="text-[11px] font-bold text-[#0F766E]">
-                {matchedProperties.length} Units Shortlisted
+                {matchedPropertyResults.length} Units Matched
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {matchedProperties.map((p) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {matchedPropertyResults.map(({ property: p, matchScore, reasons, budgetFit }) => (
                 <div
                   key={p.id}
                   className="p-3 rounded-xl border border-[#E3E7E4] bg-[#FAFBF9] hover:border-[#CCD4CE] transition-all flex flex-col justify-between gap-2.5"
@@ -435,7 +567,7 @@ export default function LeadDetailPage() {
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E3F2EF] text-[#0B4F49]">
-                        94% Match
+                        {matchScore}% Match
                       </span>
                       <span className="text-xs font-extrabold text-[#0F766E]">
                         {p.priceDisplay}
@@ -444,7 +576,10 @@ export default function LeadDetailPage() {
 
                     <h3 className="font-bold text-xs text-[#14211C] mt-1.5">{p.title}</h3>
                     <p className="text-[11px] text-[#5B6B65]">
-                      {p.bhk} · {p.locality} · {p.status}
+                      {p.bhk} · {p.locality}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground mt-0.5 truncate" title={reasons.join(" · ")}>
+                      {reasons[0]}
                     </p>
                   </div>
 
@@ -476,12 +611,12 @@ export default function LeadDetailPage() {
             </div>
           </Card>
 
-          {/* 3. AI Scoring & Next Best Action */}
+          {/* 5. AI Scoring & Next Best Action */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
             <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
               <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
                 <Sparkles className="size-4 text-[#0F766E]" />
-                AI Lead Qualification &amp; Scoring
+                AI Lead Qualification &amp; Scoring (LM-4)
               </h2>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FBE0DC] text-[#8F2A1D]">
                 <Flame className="size-3.5 fill-current" />
@@ -516,10 +651,11 @@ export default function LeadDetailPage() {
                 size="sm"
                 onClick={handleDoItForMe}
                 disabled={executedAction}
-                className={`text-xs font-bold shrink-0 cursor-pointer ${executedAction
+                className={`text-xs font-bold shrink-0 cursor-pointer ${
+                  executedAction
                     ? "bg-[#E3F2EF] text-[#0B4F49]"
                     : "bg-[#0F766E] hover:bg-[#0d655e] text-white shadow-xs"
-                  }`}
+                }`}
               >
                 {executedAction ? (
                   <span className="flex items-center gap-1.5">
@@ -575,5 +711,5 @@ export default function LeadDetailPage() {
         leadName={lead.name}
       />
     </div>
-  )
+  );
 }

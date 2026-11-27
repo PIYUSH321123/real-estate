@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/dialog"
 import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
 import { Lead, LeadStage, Property } from "@/types/real-estate"
+import { evaluateComplianceGate } from "@/lib/services/compliance-gate"
 import { toast } from "sonner"
 
 interface ChatMessage {
@@ -228,6 +229,24 @@ export default function WhatsAppBusinessHubPage() {
   const handleSendMessage = (customText?: string, attachment?: ChatMessage["attachmentData"], attachType?: ChatMessage["attachmentType"]) => {
     const textToSend = customText || inputText
     if (!textToSend.trim() && !attachment) return
+
+    // Pre-flight Compliance Gate Check (DPDP Act & TRAI Opt-Out)
+    if (currentLead) {
+      const compliance = evaluateComplianceGate({
+        channel: "whatsapp",
+        purpose: "service",
+        phoneNumber: currentLead.mobile,
+        tenantId: "tenant-demo",
+        leadId: currentLead.id,
+      })
+
+      if (compliance.decision === "blocked") {
+        toast.error("WhatsApp Blocked by Compliance Gatekeeper", {
+          description: `${compliance.reason} (DPDP Act / Opt-Out revoked).`,
+        })
+        return
+      }
+    }
 
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     const newMsg: ChatMessage = {

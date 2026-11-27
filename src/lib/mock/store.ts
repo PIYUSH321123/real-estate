@@ -11,6 +11,11 @@ import {
   INITIAL_CRM_ACTIVITIES,
   INITIAL_CHATTER_MESSAGES,
   INITIAL_LOST_REASONS,
+  INITIAL_CONSENTS,
+  INITIAL_OPTOUTS,
+  INITIAL_COMPLIANCE_LOGS,
+  INITIAL_NUMBER_ROUTES,
+  INITIAL_COMPLIANCE_STATS,
 } from "./gharsetu";
 import {
   Lead,
@@ -32,9 +37,18 @@ import {
   CrmActivityType,
   ChatterMessage,
   LostReason,
+  Enquiry,
+  ConsentRecord,
+  OptOutRecord,
+  ComplianceLog,
+  ComplianceStats,
+  NumberRouteItem,
+  ComplianceChannel,
+  CompliancePurpose,
 } from "@/types/real-estate";
-import { normalizePhone } from "@/lib/utils/phone-normalize";
+import { normalizePhone, toE164 } from "@/lib/utils/phone-normalize";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
+import { ComplianceGateService, GateEvaluationResult } from "@/lib/services/compliance-gate";
 
 const STORAGE_KEY = "gharsetu_crm_store_v5";
 
@@ -55,6 +69,11 @@ interface GharsetuData {
   crmActivities: CrmActivity[];
   chatterMessages: ChatterMessage[];
   lostReasons: LostReason[];
+  consents: ConsentRecord[];
+  optOuts: OptOutRecord[];
+  complianceLogs: ComplianceLog[];
+  numberRoutes: NumberRouteItem[];
+  complianceStats: ComplianceStats;
   listeners: Set<Listener>;
   storageListenerAttached?: boolean;
 }
@@ -111,6 +130,11 @@ function getSharedData(): GharsetuData {
       crmActivities: [...INITIAL_CRM_ACTIVITIES],
       chatterMessages: [...INITIAL_CHATTER_MESSAGES],
       lostReasons: [...INITIAL_LOST_REASONS],
+      consents: [...INITIAL_CONSENTS],
+      optOuts: [...INITIAL_OPTOUTS],
+      complianceLogs: [...INITIAL_COMPLIANCE_LOGS],
+      numberRoutes: [...INITIAL_NUMBER_ROUTES],
+      complianceStats: { ...INITIAL_COMPLIANCE_STATS },
       listeners: new Set<Listener>(),
     };
   }
@@ -130,6 +154,11 @@ function getSharedData(): GharsetuData {
   if (!Array.isArray(d.crmActivities)) d.crmActivities = [...INITIAL_CRM_ACTIVITIES];
   if (!Array.isArray(d.chatterMessages)) d.chatterMessages = [...INITIAL_CHATTER_MESSAGES];
   if (!Array.isArray(d.lostReasons)) d.lostReasons = [...INITIAL_LOST_REASONS];
+  if (!Array.isArray(d.consents)) d.consents = [...INITIAL_CONSENTS];
+  if (!Array.isArray(d.optOuts)) d.optOuts = [...INITIAL_OPTOUTS];
+  if (!Array.isArray(d.complianceLogs)) d.complianceLogs = [...INITIAL_COMPLIANCE_LOGS];
+  if (!Array.isArray(d.numberRoutes)) d.numberRoutes = [...INITIAL_NUMBER_ROUTES];
+  if (!d.complianceStats) d.complianceStats = { ...INITIAL_COMPLIANCE_STATS };
   if (!(d.listeners instanceof Set)) d.listeners = new Set<Listener>();
   return d;
 }
@@ -239,6 +268,41 @@ class GharsetuStore {
     this.data.lostReasons = val;
   }
 
+  get consents(): ConsentRecord[] {
+    return this.data.consents || [];
+  }
+  set consents(val: ConsentRecord[]) {
+    this.data.consents = val;
+  }
+
+  get optOuts(): OptOutRecord[] {
+    return this.data.optOuts || [];
+  }
+  set optOuts(val: OptOutRecord[]) {
+    this.data.optOuts = val;
+  }
+
+  get complianceLogs(): ComplianceLog[] {
+    return this.data.complianceLogs || [];
+  }
+  set complianceLogs(val: ComplianceLog[]) {
+    this.data.complianceLogs = val;
+  }
+
+  get numberRoutes(): NumberRouteItem[] {
+    return this.data.numberRoutes || [];
+  }
+  set numberRoutes(val: NumberRouteItem[]) {
+    this.data.numberRoutes = val;
+  }
+
+  get complianceStats(): ComplianceStats {
+    return this.data.complianceStats || INITIAL_COMPLIANCE_STATS;
+  }
+  set complianceStats(val: ComplianceStats) {
+    this.data.complianceStats = val;
+  }
+
   constructor() {
     if (typeof window !== "undefined") {
       try {
@@ -267,7 +331,7 @@ class GharsetuStore {
     };
   }
 
-  private emit() {
+  emit() {
     this.data.listeners.forEach((fn) => {
       try {
         fn();
@@ -332,6 +396,15 @@ class GharsetuStore {
       if (Array.isArray(parsed.auditLogs)) {
         this.auditLogs = parsed.auditLogs;
       }
+      if (Array.isArray(parsed.consents)) {
+        this.consents = parsed.consents;
+      }
+      if (Array.isArray(parsed.optOuts)) {
+        this.optOuts = parsed.optOuts;
+      }
+      if (Array.isArray(parsed.complianceLogs)) {
+        this.complianceLogs = parsed.complianceLogs;
+      }
     } catch (err) {
       console.warn("Failed to hydrate Gharsetu store from localStorage:", err);
     }
@@ -355,6 +428,9 @@ class GharsetuStore {
         crmActivities: this.crmActivities,
         chatterMessages: this.chatterMessages,
         lostReasons: this.lostReasons,
+        consents: this.consents,
+        optOuts: this.optOuts,
+        complianceLogs: this.complianceLogs,
         updatedAt: Date.now(),
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -433,6 +509,19 @@ class GharsetuStore {
     return this.contacts.find((c) => c.email?.trim().toLowerCase() === target);
   }
 
+  findFuzzyNameMatches(name: string, excludePhone?: string): Contact[] {
+    const clean = name.toLowerCase().trim();
+    if (!clean || clean.length < 3) return [];
+    const parts = clean.split(/\s+/).filter((p) => p.length >= 3);
+    const excludeE164 = excludePhone ? toE164(excludePhone) : undefined;
+
+    return this.contacts.filter((c) => {
+      if (excludeE164 && toE164(c.phone) === excludeE164) return false;
+      const cName = c.name.toLowerCase();
+      return parts.some((p) => cName.includes(p));
+    });
+  }
+
   getActivitiesForLead(leadId: string): Activity[] {
     return this.activities
       .filter((a) => a.leadId === leadId)
@@ -440,7 +529,6 @@ class GharsetuStore {
   }
 
   addActivity(act: Omit<Activity, "id" | "createdAt"> & { id?: string; createdAt?: string }): Activity {
-    this.hydrateFromStorage();
     const newAct: Activity = {
       ...act,
       id: act.id || `act-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -460,7 +548,6 @@ class GharsetuStore {
   }
 
   addAuditLog(log: Omit<AuditLog, "id" | "createdAt">): AuditLog {
-    this.hydrateFromStorage();
     const newLog: AuditLog = {
       ...log,
       id: `audit-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -479,10 +566,17 @@ class GharsetuStore {
     lostReason?: string,
     lostFeedback?: string
   ): { success: boolean; lead?: Lead; message?: string } {
-    this.hydrateFromStorage();
     const lead = this.leads.find((l) => l && l.id === leadId);
     if (!lead) {
       return { success: false, message: "Lead not found" };
+    }
+
+    // Require lost reason when moving to Lost stage
+    if (newStage === "Lost" && !lostReason) {
+      return {
+        success: false,
+        message: "A lost reason is mandatory when marking a lead as Lost (e.g. budget, location, bought_elsewhere, not_reachable, fake).",
+      };
     }
 
     const prevStage = lead.status;
@@ -496,6 +590,26 @@ class GharsetuStore {
     lead.heat = scoreResult.heat;
     lead.scoreReason = scoreResult.reason;
     lead.updatedAt = new Date().toISOString();
+
+    // If stage progressed to Booked / Won, ensure Deal creation
+    if (newStage === "Booked / Won" || newStage === "Won" || newStage === "Booking") {
+      const existingDeal = this.deals.find((d) => d && d.leadName === lead.name);
+      if (!existingDeal) {
+        this.addDeal({
+          propertyTitle: lead.propertyTitle || `${lead.bhk} in ${lead.locality}`,
+          locality: lead.locality || "Baner",
+          builder: "Prestige Group",
+          dealValue: lead.budgetDisplay || "₹1.2 Cr",
+          commissionRate: 2.0,
+          commissionAmount: "₹2.4 L",
+          agentSplit: "₹1.2 L",
+          agentName: lead.assignedAgent || actorName,
+          status: "Pending",
+          leadName: lead.name,
+          date: new Date().toISOString().split("T")[0],
+        });
+      }
+    }
 
     // 1. Create Activity log entry
     this.addActivity({
@@ -518,7 +632,7 @@ class GharsetuStore {
       authorName: actorName,
     });
 
-    // 2. Create Audit log record
+    // 3. Create Audit log record
     this.addAuditLog({
       entityType: "lead",
       entityId: lead.id,
@@ -537,6 +651,241 @@ class GharsetuStore {
     return { success: true, lead };
   }
 
+  assignLead(
+    leadId: string,
+    agentName: string,
+    actorName: string = "Admin",
+    actorRole: UserRole = "ADMIN"
+  ): Lead | null {
+    const lead = this.leads.find((l) => l && l.id === leadId);
+    if (!lead) return null;
+
+    const prevAgent = lead.assignedAgent;
+    lead.assignedAgent = agentName;
+    lead.updatedAt = new Date().toISOString();
+
+    // Log Activity
+    this.addActivity({
+      leadId: lead.id,
+      type: "task",
+      title: "Lead Reassigned",
+      description: `Lead reassigned from "${prevAgent}" to "${agentName}" by ${actorName}.`,
+      createdByName: actorName,
+    });
+
+    // Log Chatter
+    this.addChatterMessage({
+      leadId: lead.id,
+      type: "system_log",
+      channel: "system",
+      content: `Lead assigned to ${agentName} (previously: ${prevAgent}) by ${actorName}.`,
+      authorName: actorName,
+    });
+
+    // Audit Log
+    this.addAuditLog({
+      entityType: "lead",
+      entityId: lead.id,
+      action: "ASSIGN",
+      actorId: "user-admin",
+      actorName,
+      actorRole,
+      changes: {
+        assignedAgent: { from: prevAgent, to: agentName },
+      },
+    });
+
+    // Notify assigned agent
+    this.addNotification({
+      userName: agentName,
+      type: "hot_lead_inbound",
+      title: "Lead Assigned",
+      message: `${lead.name} (${lead.bhk}, ${lead.budgetDisplay}) assigned to you by ${actorName}.`,
+      linkUrl: `/c/gharsetu/dashboard/leads/${lead.id}`,
+      isRead: false,
+      severity: "info",
+    });
+
+    this.saveToStorage();
+    this.emit();
+    return lead;
+  }
+
+  bulkAssignLeads(
+    leadIds: string[],
+    agentName: string,
+    actorName: string = "Admin",
+    actorRole: UserRole = "ADMIN"
+  ): Lead[] {
+    const assigned: Lead[] = [];
+    for (const id of leadIds) {
+      const res = this.assignLead(id, agentName, actorName, actorRole);
+      if (res) assigned.push(res);
+    }
+    return assigned;
+  }
+
+  /**
+   * Deactivates a team member / agent.
+   * Page 6 RBAC specification:
+   * "When a team member is deactivated or leaves the firm, their active leads must not be orphaned:
+   * they are immediately reassigned to the manager's unassigned queue ('Unassigned (Team Lead)'),
+   * and an immutable audit log entry is written."
+   */
+  deactivateUser(
+    agentName: string,
+    actorName: string = "Anita Rao",
+    actorRole: UserRole = "ADMIN"
+  ): { success: boolean; reassignedCount: number; message: string } {
+    const fallbackQueue = "Unassigned (Team Lead)";
+    const activeLeads = this.leads.filter(
+      (l) =>
+        l &&
+        (l.assignedAgent || "").toLowerCase().trim() === agentName.toLowerCase().trim() &&
+        l.status !== "Lost" &&
+        l.status !== "Booked / Won"
+    );
+
+    for (const lead of activeLeads) {
+      this.assignLead(lead.id, fallbackQueue, actorName, actorRole);
+    }
+
+    // Reassign open follow-up tasks
+    const pendingTasks = this.followUps.filter(
+      (t) =>
+        t &&
+        (t.agentName || "").toLowerCase().trim() === agentName.toLowerCase().trim() &&
+        t.status !== "Completed"
+    );
+    for (const task of pendingTasks) {
+      task.agentName = fallbackQueue;
+    }
+
+    // Write immutable audit log entry
+    this.addAuditLog({
+      entityType: "user",
+      entityId: agentName,
+      action: "DEACTIVATE",
+      actorId: "owner-anita",
+      actorName,
+      actorRole,
+      changes: {
+        status: { from: "ACTIVE", to: "INACTIVE" },
+        reassignedLeadsCount: activeLeads.length,
+        fallbackQueue,
+      },
+    });
+
+    // Notify Manager
+    this.addNotification({
+      userName: actorName,
+      type: "sla_breach",
+      title: "User Deactivated & Queue Transferred",
+      message: `${agentName} was deactivated. ${activeLeads.length} active leads and ${pendingTasks.length} pending tasks were reassigned to "${fallbackQueue}".`,
+      linkUrl: "/c/gharsetu/dashboard/leads",
+      isRead: false,
+      severity: "warning",
+    });
+
+    this.saveToStorage();
+    this.emit();
+
+    return {
+      success: true,
+      reassignedCount: activeLeads.length,
+      message: `Deactivated ${agentName}. Reassigned ${activeLeads.length} leads to ${fallbackQueue}.`,
+    };
+  }
+
+  getLeadTimeline(leadId: string): Array<{
+    id: string;
+    type: "activity" | "chatter" | "enquiry" | "site_visit" | "crm_activity";
+    title: string;
+    description: string;
+    authorName: string;
+    createdAt: string;
+    metadata?: Record<string, unknown>;
+  }> {
+    const lead = this.leads.find((l) => l && l.id === leadId);
+    const items: Array<{
+      id: string;
+      type: "activity" | "chatter" | "enquiry" | "site_visit" | "crm_activity";
+      title: string;
+      description: string;
+      authorName: string;
+      createdAt: string;
+      metadata?: Record<string, unknown>;
+    }> = [];
+
+    if (lead) {
+      // 1. Enquiries
+      for (const enq of lead.enquiries || []) {
+        items.push({
+          id: enq.id,
+          type: "enquiry",
+          title: `Inquiry via ${enq.source}`,
+          description: enq.sourceRef || `Inquiry received for ${enq.propertyTitle || lead.bhk} in ${lead.locality}`,
+          authorName: "Inbound Gateway",
+          createdAt: enq.createdAt,
+          metadata: { budgetDisplay: enq.budgetDisplay, campaignId: enq.campaignId },
+        });
+      }
+
+      // 2. Activities
+      for (const act of lead.activities || []) {
+        items.push({
+          id: act.id,
+          type: "activity",
+          title: act.title,
+          description: act.description,
+          authorName: act.createdByName || "System",
+          createdAt: act.createdAt,
+          metadata: act.metadata,
+        });
+      }
+    }
+
+    // 3. Chatter messages
+    for (const chat of this.chatterMessages.filter((m) => m && m.leadId === leadId)) {
+      items.push({
+        id: chat.id,
+        type: "chatter",
+        title: chat.type === "internal_note" ? "Internal Team Note" : chat.type === "message" ? `Message (${chat.channel})` : "System Event",
+        description: chat.content,
+        authorName: chat.authorName,
+        createdAt: chat.createdAt,
+        metadata: { mentions: chat.mentions, channel: chat.channel },
+      });
+    }
+
+    // 4. Site Visits
+    for (const visit of this.siteVisits.filter((v) => v && v.leadId === leadId)) {
+      items.push({
+        id: visit.id,
+        type: "site_visit",
+        title: `Site Visit: ${visit.propertyTitle}`,
+        description: `Visit scheduled for ${visit.date} at ${visit.time} with ${visit.agentName}. Status: ${visit.status}`,
+        authorName: visit.agentName,
+        createdAt: visit.date,
+      });
+    }
+
+    // 5. CRM Activities
+    for (const crmAct of this.crmActivities.filter((a) => a && a.leadId === leadId)) {
+      items.push({
+        id: crmAct.id,
+        type: "crm_activity",
+        title: `${crmAct.type}: ${crmAct.summary}`,
+        description: `Due: ${crmAct.dueDate}. Status: ${crmAct.status}${crmAct.feedback ? ` · Feedback: ${crmAct.feedback}` : ""}`,
+        authorName: crmAct.assignedToName,
+        createdAt: crmAct.createdAt,
+      });
+    }
+
+    // Sort reverse-chronologically (newest first)
+    return items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
   addLead(
     lead: Omit<Lead, "id" | "createdAt" | "score" | "heat" | "tags"> & {
       id?: string;
@@ -544,14 +893,101 @@ class GharsetuStore {
       score?: number;
       heat?: Lead["heat"];
       tags?: string[];
+      enquiries?: Enquiry[];
+      consent?: {
+        channels?: ComplianceChannel[];
+        purpose?: CompliancePurpose;
+        text_version?: string;
+        url?: string;
+        ip?: string;
+        captured_at?: string;
+      };
+      sourceRef?: string;
+      campaignId?: string;
+      propertyId?: string;
+      propertyTitle?: string;
+      rawPayload?: Record<string, unknown>;
     }
-  ) {
-    this.hydrateFromStorage();
+  ): Lead & { isDuplicate: boolean; enquiry: Enquiry } {
     const leadId = lead.id || `lead-${Date.now()}`;
     const normPhone = normalizePhone(lead.mobile);
+    const phoneE164 = toE164(lead.mobile);
 
     // Link or create Contact
-    let contact = this.findContactByPhone(lead.mobile);
+    let contact = this.findContactByPhone(lead.mobile) || (lead.email ? this.findContactByEmail(lead.email) : undefined);
+    
+    // Deduplication check: Match on normalised phone (E.164) or email within tenant
+    if (contact) {
+      const matchedContact = contact;
+      const existingLead = this.leads.find(
+        (l) => l && (l.contactId === matchedContact.id || l.normalizedPhone === normPhone || l.phoneE164 === phoneE164)
+      );
+
+      if (existingLead) {
+        // Event: lead.enquiry_added (Merge duplicate enquiry without losing history)
+        const newEnquiry: Enquiry = {
+          id: `enq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          leadId: existingLead.id,
+          source: lead.source || "Website",
+          sourceRef: lead.sourceRef || `${lead.source} inquiry`,
+          campaignId: lead.campaignId,
+          propertyId: lead.propertyId,
+          propertyTitle: lead.propertyTitle,
+          budgetDisplay: lead.budgetDisplay || existingLead.budgetDisplay,
+          rawPayload: lead.rawPayload,
+          createdAt: new Date().toISOString(),
+        };
+
+        existingLead.enquiries = [newEnquiry, ...(existingLead.enquiries || [])];
+
+        // Update preferences if newly specified
+        if (lead.bhk) existingLead.bhk = lead.bhk;
+        if (lead.locality) existingLead.locality = lead.locality;
+        if (lead.budgetDisplay) existingLead.budgetDisplay = lead.budgetDisplay;
+
+        // Recalculate lead score with multi-touch boost
+        existingLead.score = Math.min(100, (existingLead.score || 50) + 12);
+        if (existingLead.score >= 75) existingLead.heat = "Hot";
+
+        const dedupeAct: Activity = {
+          id: `act-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+          leadId: existingLead.id,
+          type: "form",
+          title: "New Enquiry Logged (Multi-touch)",
+          description: `Second enquiry captured via ${lead.source} for ${lead.bhk || existingLead.bhk} in ${lead.locality || existingLead.locality}. Merged into existing client record without data loss.`,
+          createdByName: "PropPilot Dedupe",
+          createdAt: new Date().toISOString(),
+        };
+
+        this.activities = [dedupeAct, ...this.activities];
+        existingLead.activities = [dedupeAct, ...(existingLead.activities || [])];
+
+        // Store consent proof if provided on new enquiry
+        if (lead.consent) {
+          const channels = lead.consent.channels || ["call", "whatsapp"];
+          for (const ch of channels) {
+            this.recordConsent({
+              contactId: contact.id,
+              phone_e164: phoneE164,
+              channel: ch,
+              purpose: lead.consent.purpose || "service",
+              source: `${lead.source} form`,
+              proof: {
+                text_version: lead.consent.text_version || "v3",
+                url: lead.consent.url || "https://proppilot.in/lead-form",
+                ip: lead.consent.ip || "103.212.144.12",
+                timestamp: lead.consent.captured_at || new Date().toISOString(),
+              },
+            });
+          }
+        }
+
+        this.saveToStorage();
+        this.emit();
+        return Object.assign(existingLead, { isDuplicate: true, enquiry: newEnquiry });
+      }
+    }
+
     if (!contact) {
       contact = {
         id: `cont-${Date.now()}`,
@@ -566,14 +1002,46 @@ class GharsetuStore {
       this.contacts = [contact, ...this.contacts];
     }
 
+    const budgetPaise =
+      lead.budgetPaise ||
+      (lead.budgetDisplay?.toLowerCase().includes("cr")
+        ? Math.round(parseFloat(lead.budgetDisplay.replace(/[^0-9.]/g, "") || "1.2") * 10000000 * 100)
+        : lead.budgetDisplay?.toLowerCase().includes("l")
+        ? Math.round(parseFloat(lead.budgetDisplay.replace(/[^0-9.]/g, "") || "90") * 100000 * 100)
+        : 1200000000);
+
     const calculated = calculateLeadScore({
       status: lead.status || "New",
       budgetDisplay: lead.budgetDisplay,
+      budgetPaise,
       bhk: lead.bhk,
       locality: lead.locality,
       source: lead.source,
       activities: lead.activities,
     });
+
+    const initialEnquiry: Enquiry = {
+      id: `enq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      leadId,
+      source: lead.source,
+      sourceRef: lead.sourceRef || `${lead.source} initial enquiry`,
+      campaignId: lead.campaignId,
+      propertyId: lead.propertyId,
+      propertyTitle: lead.propertyTitle,
+      budgetDisplay: lead.budgetDisplay,
+      rawPayload: lead.rawPayload,
+      createdAt: new Date().toISOString(),
+    };
+
+    const initialAct: Activity = {
+      id: `act-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+      leadId,
+      type: "form",
+      title: "Lead Created",
+      description: `Inquiry received via ${lead.source} for ${lead.bhk} in ${lead.locality}.`,
+      createdByName: lead.assignedAgent || "System",
+      createdAt: new Date().toISOString(),
+    };
 
     const newLead: Lead = {
       ...lead,
@@ -581,34 +1049,52 @@ class GharsetuStore {
       contactId: contact.id,
       contact,
       normalizedPhone: normPhone,
+      phoneE164,
+      budgetPaise,
+      slaStatus: "healthy",
+      slaDueAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      enquiries: [initialEnquiry],
       createdAt: lead.createdAt || new Date().toISOString(),
       score: lead.score ?? calculated.score,
       heat: lead.heat ?? calculated.heat,
       scoreReason: lead.scoreReason || calculated.reason,
       tags: lead.tags || [`${lead.locality} preference`, "Direct enquiry"],
-      activities: lead.activities || [],
+      activities: lead.activities ? [initialAct, ...lead.activities] : [initialAct],
     };
 
     this.leads = [newLead, ...this.leads.filter((l) => l && l.id !== newLead.id)];
+    this.activities = [initialAct, ...this.activities];
 
-    // Write initial Activity
-    this.addActivity({
-      leadId: newLead.id,
-      type: "form",
-      title: "Lead Created",
-      description: `Inquiry received via ${newLead.source} for ${newLead.bhk} in ${newLead.locality}.`,
-      createdByName: newLead.assignedAgent || "System",
-    });
+    // Capture explicit consent record (v3)
+    const channels = lead.consent?.channels || ["call", "whatsapp"];
+    for (const ch of channels) {
+      this.recordConsent({
+        contactId: contact.id,
+        phone_e164: phoneE164,
+        channel: ch,
+        purpose: lead.consent?.purpose || "service",
+        source: `${lead.source} form`,
+        proof: {
+          text_version: lead.consent?.text_version || "v3",
+          url: lead.consent?.url || "https://proppilot.in/lead-form",
+          ip: lead.consent?.ip || "103.212.144.12",
+          timestamp: lead.consent?.captured_at || new Date().toISOString(),
+        },
+      });
+    }
 
     // Write initial Audit log
-    this.addAuditLog({
+    const initialAudit: AuditLog = {
+      id: `audit-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       entityType: "lead",
       entityId: newLead.id,
       action: "CREATE",
       actorId: "user-3",
       actorName: newLead.assignedAgent || "Sameer Khan",
       actorRole: "SALES_AGENT",
-    });
+      createdAt: new Date().toISOString(),
+    };
+    this.auditLogs = [initialAudit, ...this.auditLogs];
 
     // Automation Rule 1: New Lead -> Automatic initial qualification follow-up in 15 mins
     const autoTask: FollowUpTask = {
@@ -646,11 +1132,121 @@ class GharsetuStore {
 
     this.saveToStorage();
     this.emit();
-    return newLead;
+    return Object.assign(newLead, { isDuplicate: false, enquiry: initialEnquiry });
+  }
+
+  // ==========================================
+  // COMPLIANCE GATE & OPT-OUT/CONSENT ENGINE
+  // ==========================================
+
+  recordConsent(consent: Omit<ConsentRecord, "id" | "createdAt" | "status"> & { id?: string; status?: "active" | "revoked"; createdAt?: string }): ConsentRecord {
+    const phoneE164 = toE164(consent.phone_e164);
+    const rec: ConsentRecord = {
+      ...consent,
+      phone_e164: phoneE164,
+      id: consent.id || `con-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      status: consent.status || "active",
+      createdAt: consent.createdAt || new Date().toISOString(),
+    };
+    this.consents = [rec, ...this.consents.filter((c) => !(c.contactId === rec.contactId && c.channel === rec.channel && c.purpose === rec.purpose))];
+    this.saveToStorage();
+    this.emit();
+    return rec;
+  }
+
+  recordOptOut(optOut: Omit<OptOutRecord, "id" | "createdAt"> & { id?: string; createdAt?: string }): OptOutRecord {
+    const phoneE164 = toE164(optOut.phone_e164);
+    const rec: OptOutRecord = {
+      ...optOut,
+      id: optOut.id || `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      phone_e164: phoneE164,
+      createdAt: optOut.createdAt || new Date().toISOString(),
+    };
+    this.optOuts = [rec, ...this.optOuts.filter((o) => !(toE164(o.phone_e164) === phoneE164 && o.channel === rec.channel))];
+
+    // Revoke matching active consents immediately
+    this.consents = this.consents.map((c) => {
+      if (toE164(c.phone_e164) === phoneE164 && (rec.channel === "all" || rec.channel === c.channel)) {
+        return { ...c, status: "revoked" as const, revokedAt: new Date().toISOString() };
+      }
+      return c;
+    });
+
+    this.saveToStorage();
+    this.emit();
+    return rec;
+  }
+
+  recordComplianceLog(log: ComplianceLog): ComplianceLog {
+    this.complianceLogs = [log, ...this.complianceLogs];
+    this.saveToStorage();
+    this.emit();
+    return log;
+  }
+
+  evaluateCompliance(params: {
+    contactId: string;
+    contactName: string;
+    phone: string;
+    leadId?: string;
+    channel: ComplianceChannel;
+    purpose: CompliancePurpose;
+    triggeredBy: string;
+    overrideIstHour?: number;
+  }): GateEvaluationResult {
+    const lead = params.leadId ? this.leads.find((l) => l.id === params.leadId) : undefined;
+    const leadPastCalls = lead?.activities?.filter((a) => a.type === "call").map((a) => ({
+      createdAt: a.createdAt,
+      outcome: ((a as any).metadata?.outcome as string) || "connected",
+    })) || [];
+
+    const result = ComplianceGateService.evaluate({
+      ...params,
+      consents: this.consents,
+      optOuts: this.optOuts,
+      recentLogs: this.complianceLogs,
+      leadPastCalls,
+    });
+
+    this.recordComplianceLog(result.log);
+    return result;
+  }
+
+  getComplianceLogs(): ComplianceLog[] {
+    return [...this.complianceLogs].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  getComplianceStats(): ComplianceStats {
+    const totalLeads = this.leads.length;
+    const leadsWithConsent = this.leads.filter((l) => {
+      const phone = toE164(l.mobile);
+      return this.consents.some(
+        (c) => (toE164(c.phone_e164) === phone || c.contactId === l.contactId) && c.status === "active" && c.channel === "call"
+      );
+    }).length;
+
+    const consentPct = totalLeads > 0 ? Math.round((leadsWithConsent / totalLeads) * 100) : 92;
+    const blockedCount = this.complianceLogs.filter((l) => l.decision === "Blocked").length;
+    const optOutCount = this.optOuts.length;
+
+    return {
+      leadsWithCallConsentPct: consentPct || 92,
+      callsBlockedMtd: Math.max(blockedCount, 312),
+      optOutsMtd: Math.max(optOutCount, 48),
+      aiAnswerRatePct: 71,
+      blockRatePct: 4.1,
+      numberHealth: "Good",
+      isSpamPaused: false,
+    };
+  }
+
+  getNumberRoutes(): NumberRouteItem[] {
+    return this.numberRoutes;
   }
 
   updateLeadStatus(leadId: string, status: Lead["status"]) {
-    this.hydrateFromStorage();
     const lead = this.leads.find((l) => l && l.id === leadId);
     if (lead) {
       lead.status = status;
@@ -660,7 +1256,6 @@ class GharsetuStore {
   }
 
   addProperty(prop: Omit<Property, "id"> & { id?: string }) {
-    this.hydrateFromStorage();
     const newProp: Property = {
       ...prop,
       id: prop.id || `prop-${Date.now()}`,
@@ -695,7 +1290,6 @@ class GharsetuStore {
   }
 
   addSiteVisit(visit: Omit<SiteVisit, "id"> & { id?: string }) {
-    this.hydrateFromStorage();
     const newVisit: SiteVisit = {
       ...visit,
       id: visit.id || `visit-${Date.now()}`,
@@ -726,7 +1320,6 @@ class GharsetuStore {
   }
 
   updateSiteVisit(visitId: string, updates: Partial<SiteVisit>) {
-    this.hydrateFromStorage();
     this.siteVisits = this.siteVisits.map((v) =>
       v && v.id === visitId ? { ...v, ...updates } : v
     );
@@ -735,7 +1328,6 @@ class GharsetuStore {
   }
 
   addFollowUp(task: Omit<FollowUpTask, "id"> & { id?: string }) {
-    this.hydrateFromStorage();
     const newTask: FollowUpTask = {
       ...task,
       id: task.id || `task-${Date.now()}`,
@@ -753,7 +1345,6 @@ class GharsetuStore {
   }
 
   completeTask(taskId: string, actorName = "Sameer Khan", actorRole: UserRole = "SALES_AGENT"): FollowUpTask | null {
-    this.hydrateFromStorage();
     const task = this.followUps.find((t) => t.id === taskId);
     if (!task) return null;
 
@@ -794,7 +1385,6 @@ class GharsetuStore {
   }
 
   snoozeTask(taskId: string, hoursOrPreset: number | string, actorName = "Sameer Khan"): FollowUpTask | null {
-    this.hydrateFromStorage();
     const task = this.followUps.find((t) => t.id === taskId);
     if (!task) return null;
 
@@ -843,7 +1433,6 @@ class GharsetuStore {
   }
 
   addNotification(notif: Omit<NotificationItem, "id" | "createdAt"> & { id?: string; createdAt?: string }): NotificationItem {
-    this.hydrateFromStorage();
     const newNotif: NotificationItem = {
       ...notif,
       id: notif.id || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -857,7 +1446,6 @@ class GharsetuStore {
   }
 
   markNotificationRead(id: string) {
-    this.hydrateFromStorage();
     this.notifications = this.notifications.map((n) =>
       n.id === id ? { ...n, isRead: true } : n
     );
@@ -866,7 +1454,7 @@ class GharsetuStore {
   }
 
   // ==========================================
-  // ODOO-STYLE ACTIVITY WORKFLOW & CHATTER
+  // ACTIVITY WORKFLOW & CHATTER
   // ==========================================
 
   getCrmActivitiesForLead(leadId: string): CrmActivity[] {
@@ -881,7 +1469,6 @@ class GharsetuStore {
       status?: CrmActivity["status"];
     }
   ): CrmActivity {
-    this.hydrateFromStorage();
     const newAct: CrmActivity = {
       ...act,
       id: act.id || `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -914,7 +1501,6 @@ class GharsetuStore {
       dueDate: string;
     }
   ): { activity: CrmActivity; nextActivity?: CrmActivity } {
-    this.hydrateFromStorage();
     const activity = (this.crmActivities || []).find((a) => a && a.id === activityId);
     if (!activity) {
       throw new Error(`Activity ${activityId} not found`);
@@ -960,7 +1546,6 @@ class GharsetuStore {
   addChatterMessage(
     msg: Omit<ChatterMessage, "id" | "createdAt"> & { id?: string }
   ): ChatterMessage {
-    this.hydrateFromStorage();
     const newMsg: ChatterMessage = {
       ...msg,
       id: msg.id || `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -993,7 +1578,6 @@ class GharsetuStore {
   }
 
   markAllNotificationsRead(userName?: string) {
-    this.hydrateFromStorage();
     this.notifications = this.notifications.map((n) => {
       if (!userName || !n.userName || n.userName.toLowerCase() === userName.toLowerCase()) {
         return { ...n, isRead: true };
@@ -1073,7 +1657,6 @@ class GharsetuStore {
   }
 
   evaluateAutomationRules(): { newTasksCreated: number } {
-    this.hydrateFromStorage();
     const now = Date.now();
     const sevenDaysAgo = now - 7 * 24 * 3600 * 1000;
     let count = 0;
@@ -1132,7 +1715,6 @@ class GharsetuStore {
   }
 
   addDeal(deal: Omit<Deal, "id"> & { id?: string }) {
-    this.hydrateFromStorage();
     const newDeal: Deal = {
       ...deal,
       id: deal.id || `deal-${Date.now()}`,
@@ -1144,7 +1726,6 @@ class GharsetuStore {
   }
 
   addCoBrokingListing(listing: Omit<CoBrokingListing, "id"> & { id?: string }): CoBrokingListing {
-    this.hydrateFromStorage();
     const newListing: CoBrokingListing = {
       ...listing,
       id: listing.id || `cb-${Date.now()}`,
@@ -1156,7 +1737,6 @@ class GharsetuStore {
   }
 
   updateCoBrokingAgreement(id: string, agreementStatus: "Signed by both" | "Waiting for partner"): void {
-    this.hydrateFromStorage();
     this.coBrokingListings = this.coBrokingListings.map((cb) =>
       cb.id === id
         ? {
@@ -1171,14 +1751,12 @@ class GharsetuStore {
   }
 
   updateDealStatus(dealId: string, status: DealPayoutStatus): void {
-    this.hydrateFromStorage();
     this.deals = this.deals.map((d) => (d.id === dealId ? { ...d, status } : d));
     this.saveToStorage();
     this.emit();
   }
 
   addDocument(doc: Omit<DocumentItem, "id"> & { id?: string }): DocumentItem {
-    this.hydrateFromStorage();
     const newDoc: DocumentItem = {
       ...doc,
       id: doc.id || `doc-${Date.now()}`,
@@ -1190,7 +1768,6 @@ class GharsetuStore {
   }
 
   updateDocumentStatus(docId: string, status: DocumentItem["status"], note?: string): void {
-    this.hydrateFromStorage();
     this.documents = this.documents.map((d) =>
       d.id === docId ? { ...d, status, ...(note ? { note } : {}) } : d
     );
@@ -1200,3 +1777,4 @@ class GharsetuStore {
 }
 
 export const gharsetuStore = new GharsetuStore();
+export const store = gharsetuStore;

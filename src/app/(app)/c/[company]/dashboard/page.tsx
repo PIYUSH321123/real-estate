@@ -159,6 +159,25 @@ export default function DashboardPage() {
       tags: [`${leadLocality} preference`, "Direct enquiry"],
     })
 
+    try {
+      fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newLead.name,
+          mobile: newLead.mobile,
+          email: newLead.email,
+          bhk: newLead.bhk,
+          locality: newLead.locality,
+          budgetDisplay: newLead.budgetDisplay,
+          source: newLead.source,
+          assignedAgent: newLead.assignedAgent,
+          forceCreateReason: "Manual Agent Entry",
+          allowDuplicate: true,
+        }),
+      }).catch(() => {})
+    } catch {}
+
     setLeadName("")
     setLeadMobile("")
     setLeadAssignedAgent("")

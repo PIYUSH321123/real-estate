@@ -44,18 +44,24 @@ export function KanbanColumn({
         return "bg-sky-50 text-sky-700 border-sky-200";
       case "Qualified":
         return "bg-indigo-50 text-indigo-700 border-indigo-200";
+      case "Site Visit Scheduled":
       case "Site visit scheduled":
         return "bg-amber-50 text-amber-700 border-amber-200";
+      case "Site Visit Done":
       case "Visited":
         return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "Negotiation":
         return "bg-purple-50 text-purple-700 border-purple-200";
+      case "Booked / Won":
       case "Booking":
-        return "bg-teal-50 text-teal-800 border-teal-200";
       case "Won":
         return "bg-emerald-100 text-emerald-900 border-emerald-300";
+      case "Nurture":
+        return "bg-orange-50 text-orange-700 border-orange-200";
       case "Lost":
         return "bg-rose-50 text-rose-700 border-rose-200";
+      default:
+        return "bg-slate-100 text-slate-700 border-slate-200";
     }
   };
 

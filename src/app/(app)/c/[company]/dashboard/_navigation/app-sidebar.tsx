@@ -4,6 +4,7 @@ import * as React from "react"
 import {
     BadgePercent,
     BarChart3,
+    Bot,
     Building2,
     CalendarCheck,
     ChevronDown,
@@ -20,6 +21,7 @@ import {
     MessageSquare,
     PhoneCall,
     Settings,
+    ShieldCheck,
     Smartphone,
     Sparkles,
     Users,
@@ -52,6 +54,8 @@ import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
 import { MetricsService } from "@/lib/services/metrics-service"
 import { useActiveAgent } from "@/hooks/use-active-agent"
 import { GHARSETU_USER } from "@/lib/mock/gharsetu"
+import { canAccessSidebarModule } from "@/lib/auth/rbac"
+import { UserRole } from "@/types/real-estate"
 
 interface NavItem {
     title: string
@@ -98,6 +102,12 @@ const SIDEBAR_GROUPS: NavGroup[] = [
                 title: "Calls",
                 url: "/c/[company]/dashboard/calls",
                 icon: PhoneCall,
+            },
+            {
+                title: "AI Voice Agent",
+                url: "/c/[company]/dashboard/ai-voice",
+                icon: Bot,
+                badge: "W15",
             },
             {
                 title: "WhatsApp",
@@ -180,6 +190,12 @@ const SIDEBAR_GROUPS: NavGroup[] = [
                 icon: History,
             },
             {
+                title: "Compliance",
+                url: "/c/[company]/dashboard/compliance",
+                icon: ShieldCheck,
+                badge: "TRAI",
+            },
+            {
                 title: "Data & Backup",
                 url: "/c/[company]/dashboard/data-backup",
                 icon: Database,
@@ -215,6 +231,18 @@ export function AppSidebar({
     }, [])
 
     const activeAgent = useActiveAgent()
+
+    // Filter sidebar navigation items based on active role (Page 6 Permission Matrix)
+    const visibleGroups = React.useMemo(() => {
+        const role = (activeAgent.userRole || "ADMIN") as UserRole
+        return SIDEBAR_GROUPS.map((group) => {
+            const items = group.items.filter((item) => {
+                const moduleId = item.url.split("/").pop() || ""
+                return canAccessSidebarModule(role, moduleId)
+            })
+            return { ...group, items }
+        }).filter((group) => group.items.length > 0)
+    }, [activeAgent.userRole])
 
     const metrics = React.useMemo(() => {
         return MetricsService.computeMetrics(leads, siteVisits, followUps, deals, {
@@ -264,7 +292,7 @@ export function AppSidebar({
 
                 {/* Content: Grouped Navigation */}
                 <SidebarContent className="bg-[#0F2F2A] px-2 py-2 gap-2 overflow-y-auto">
-                    {SIDEBAR_GROUPS.map((group) => {
+                    {visibleGroups.map((group) => {
                         const isGroupCollapsed = !!collapsedGroups[group.id]
 
                         return (

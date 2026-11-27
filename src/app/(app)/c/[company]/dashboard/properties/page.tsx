@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/select"
 import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
 import { Property, PropertyStatus, PropertyType } from "@/types/real-estate"
+import { matchLeadsForProperty, LeadMatchResult } from "@/lib/services/property-matching"
 import { toast } from "sonner"
 
 export default function PropertiesPage() {
@@ -68,6 +69,8 @@ export default function PropertiesPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [selectedProperty, setSelectedProperty] = React.useState<Property | null>(null)
   const [detailsOpen, setDetailsOpen] = React.useState(false)
+  const [matchedProperty, setMatchedProperty] = React.useState<Property | null>(null)
+  const [matchedDrawerOpen, setMatchedDrawerOpen] = React.useState(false)
 
   // New property form state
   const [title, setTitle] = React.useState("")
@@ -81,6 +84,11 @@ export default function PropertiesPage() {
   const [propType, setPropType] = React.useState<PropertyType>("Apartment")
   const [reraNumber, setReraNumber] = React.useState("P52100024890")
   const [possessionDate, setPossessionDate] = React.useState("Immediate")
+  const [unitNumber, setUnitNumber] = React.useState("T2-1402")
+  const [tower, setTower] = React.useState("Tower B")
+  const [floor, setFloor] = React.useState("14")
+  const [facing, setFacing] = React.useState<"East" | "North" | "North-East" | "West" | "South">("East")
+  const [furnishing, setFurnishing] = React.useState<"Unfurnished" | "Semi-Furnished" | "Fully Furnished">("Semi-Furnished")
   const [selectedImage, setSelectedImage] = React.useState("/properties/skyline-1.jpg")
   const [description, setDescription] = React.useState("")
 
@@ -89,41 +97,25 @@ export default function PropertiesPage() {
   const underConstructionCount = properties.filter((p) => p.status === "Under construction").length
   const plotsCount = properties.filter((p) => p.status === "Available" || p.type === "Plot").length
 
-  // Calculate matching buyers for any property
+  // Calculate matching buyers for any property using PropPilot PI-2 Engine
   const getMatchingBuyersCount = React.useCallback(
     (prop: Property) => {
-      return leads.filter((l) => {
-        if (l.status === "Won" || l.status === "Lost") return false
-        const matchLocality =
-          !prop.locality ||
-          l.locality.toLowerCase().includes(prop.locality.toLowerCase()) ||
-          prop.locality.toLowerCase().includes(l.locality.toLowerCase())
-        const matchBhk =
-          !prop.bhk ||
-          l.bhk.toLowerCase().includes(prop.bhk.toLowerCase()) ||
-          prop.bhk.toLowerCase().includes(l.bhk.toLowerCase())
-        return matchLocality || matchBhk
-      }).length
+      return matchLeadsForProperty(prop, leads).length
     },
     [leads]
   )
 
-  // Matching buyer leads for selected property
+  // Matching buyer leads for selected property in Details modal
   const matchingLeadsForSelected = React.useMemo(() => {
     if (!selectedProperty) return []
-    return leads.filter((l) => {
-      if (l.status === "Won" || l.status === "Lost") return false
-      const matchLocality =
-        !selectedProperty.locality ||
-        l.locality.toLowerCase().includes(selectedProperty.locality.toLowerCase()) ||
-        selectedProperty.locality.toLowerCase().includes(l.locality.toLowerCase())
-      const matchBhk =
-        !selectedProperty.bhk ||
-        l.bhk.toLowerCase().includes(selectedProperty.bhk.toLowerCase()) ||
-        selectedProperty.bhk.toLowerCase().includes(l.bhk.toLowerCase())
-      return matchLocality || matchBhk
-    })
+    return matchLeadsForProperty(selectedProperty, leads)
   }, [selectedProperty, leads])
+
+  // Matching buyers for the Matched Buyers Drawer
+  const matchedBuyersList = React.useMemo(() => {
+    if (!matchedProperty) return []
+    return matchLeadsForProperty(matchedProperty, leads)
+  }, [matchedProperty, leads])
 
   const handleAddProperty = (e: React.FormEvent) => {
     e.preventDefault()
@@ -138,6 +130,8 @@ export default function PropertiesPage() {
       sqft: parseInt(sqft) || 1000,
       price: parseInt(numericPrice) || 8500000,
       priceDisplay: price.trim() || "₹85 L",
+      pricePaise: (parseInt(numericPrice) || 8500000) * 100,
+      pricePerSqft: Math.round((parseInt(numericPrice) || 8500000) / (parseInt(sqft) || 1000)),
       status,
       type: propType,
       builder: builder.trim() || "Direct Developer",
@@ -145,6 +139,11 @@ export default function PropertiesPage() {
       possessionDate: possessionDate.trim() || "Immediate",
       imageUrl: selectedImage,
       reraNumber: reraNumber.trim() || "P52100099881",
+      unitNumber: unitNumber.trim() || undefined,
+      tower: tower.trim() || undefined,
+      floor: floor.trim() || undefined,
+      facing,
+      furnishing,
       amenities: ["Swimming Pool", "Clubhouse", "2 Car Parks", "Gym", "Power Backup"],
       description:
         description.trim() ||
@@ -480,10 +479,11 @@ export default function PropertiesPage() {
                     <div
                       onClick={(e) => {
                         e.stopPropagation()
-                        router.push(`/c/${companySlug}/dashboard/smart-matches`)
+                        setMatchedProperty(p)
+                        setMatchedDrawerOpen(true)
                       }}
                       className="mt-2 bg-[#F0FDFA] border border-[#CCFBF1] rounded-xl px-2.5 py-1.5 flex items-center justify-between text-xs cursor-pointer hover:bg-[#E6F4F1] transition-colors"
-                      title="Click to view smart matches"
+                      title="Click to view PI-2 matched buyers"
                     >
                       <span className="font-bold text-[#0F766E] flex items-center gap-1">
                         <Flame className="size-3.5 fill-[#0F766E] text-[#0F766E]" />
@@ -603,18 +603,24 @@ export default function PropertiesPage() {
                   <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
                     <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Carpet Area</span>
                     <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.sqft} sqft</p>
+                    {selectedProperty.price && selectedProperty.sqft && (
+                      <span className="text-[10px] text-[#0F766E] font-medium">₹{Math.round(selectedProperty.price / selectedProperty.sqft).toLocaleString('en-IN')}/sqft</span>
+                    )}
                   </div>
                   <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
-                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Configuration</span>
-                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.bhk}</p>
+                    <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Unit &amp; Tower</span>
+                    <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.unitNumber || selectedProperty.tower || "Unit T1"}</p>
+                    <span className="text-[10px] text-[#5B6B65]">Floor {selectedProperty.floor || "Mid"} · {selectedProperty.facing || "East"} facing</span>
                   </div>
                   <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
                     <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Possession</span>
                     <p className="font-extrabold text-sm text-[#14211C] mt-0.5">{selectedProperty.possessionDate || "Immediate"}</p>
+                    <span className="text-[10px] text-[#0F766E] font-medium">{selectedProperty.status}</span>
                   </div>
                   <div className="p-3 bg-white border border-[#E3E7E4] rounded-xl">
                     <span className="text-[10px] font-bold text-[#5B6B65] uppercase">Builder / Group</span>
                     <p className="font-extrabold text-sm text-[#14211C] mt-0.5 truncate">{selectedProperty.builder || "Direct"}</p>
+                    <span className="text-[10px] text-[#5B6B65]">{selectedProperty.furnishing || "Semi-Furnished"}</span>
                   </div>
                 </div>
 
@@ -661,34 +667,43 @@ export default function PropertiesPage() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => router.push(`/c/${companySlug}/dashboard/smart-matches`)}
-                        className="text-xs font-bold text-[#0F766E] h-7"
+                        onClick={() => {
+                          setDetailsOpen(false)
+                          setMatchedProperty(selectedProperty)
+                          setMatchedDrawerOpen(true)
+                        }}
+                        className="text-xs font-bold text-[#0F766E] h-7 cursor-pointer hover:bg-[#E3F2EF]"
                       >
-                        Open Match Engine →
+                        Open Matched Buyers Drawer →
                       </Button>
                     </div>
 
                     <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                      {matchingLeadsForSelected.slice(0, 3).map((lead) => (
+                      {matchingLeadsForSelected.slice(0, 3).map((match) => (
                         <div
-                          key={lead.id}
+                          key={match.lead.id}
                           className="flex items-center justify-between p-2 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4]"
                         >
                           <div>
-                            <span className="font-bold text-[#14211C]">{lead.name}</span>
+                            <span className="font-bold text-[#14211C]">{match.lead.name}</span>
                             <span className="text-[11px] text-[#5B6B65] ml-2">
-                              {lead.bhk} · Budget {lead.budgetDisplay}
+                              {match.lead.bhk} · Budget {match.lead.budgetDisplay}
                             </span>
                           </div>
-                          <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                              lead.heat === "Hot"
-                                ? "bg-[#FBE0DC] text-[#8F2A1D]"
-                                : "bg-[#FEF3C7] text-[#8A4B00]"
-                            }`}
-                          >
-                            {lead.heat}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E3F2EF] text-[#0F766E] border border-[#CCFBF1]">
+                              {match.matchScore}% Match
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                match.lead.heat === "Hot"
+                                  ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                                  : "bg-[#FEF3C7] text-[#8A4B00]"
+                              }`}
+                            >
+                              {match.lead.heat}
+                            </span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -727,6 +742,164 @@ export default function PropertiesPage() {
                     Share on WhatsApp
                   </Button>
                 </div>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ========================================================================= */}
+      {/* 5b. PropPilot PI-2 Matched Buyers Drawer (Screen W7) */}
+      {/* ========================================================================= */}
+      <Dialog open={matchedDrawerOpen} onOpenChange={setMatchedDrawerOpen}>
+        <DialogContent className="sm:max-w-[700px] p-0 overflow-hidden bg-white border border-[#E3E7E4] rounded-2xl shadow-2xl">
+          {matchedProperty && (
+            <div>
+              {/* Header */}
+              <div className="p-5 border-b border-[#EEF1EF] bg-[#F6F7F5]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="p-1.5 rounded-lg bg-[#E3F2EF] text-[#0F766E]">
+                      <Users className="size-4" />
+                    </span>
+                    <div>
+                      <h3 className="font-bold text-base text-[#14211C]">
+                        PI-2 Matched Buyers
+                      </h3>
+                      <p className="text-xs text-[#5B6B65]">
+                        Algorithmically matched against {matchedProperty.title} ({matchedProperty.bhk}, {matchedProperty.locality}, {matchedProperty.priceDisplay})
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-[#0F766E] text-white">
+                    {matchedBuyersList.length} Qualified Buyers
+                  </span>
+                </div>
+              </div>
+
+              {/* Matched Buyers List */}
+              <div className="p-5 space-y-3.5 max-h-[60vh] overflow-y-auto">
+                {matchedBuyersList.length === 0 ? (
+                  <div className="py-12 text-center text-[#5B6B65] text-xs">
+                    No active leads meet the criteria for this property at present. New inbound enquiries will be matched automatically.
+                  </div>
+                ) : (
+                  matchedBuyersList.map((match) => (
+                    <div
+                      key={match.lead.id}
+                      className="p-3.5 rounded-xl border border-[#E3E7E4] bg-white hover:border-[#0F766E]/40 transition-colors flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-bold text-sm text-[#14211C]">{match.lead.name}</h4>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                match.lead.heat === "Hot"
+                                  ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                                  : "bg-[#FEF3C7] text-[#8A4B00]"
+                              }`}
+                            >
+                              {match.lead.heat} Lead
+                            </span>
+                            <span className="text-xs text-[#5B6B65]">
+                              · {match.lead.mobile}
+                            </span>
+                          </div>
+                          <div className="text-xs text-[#5B6B65] mt-0.5 flex items-center gap-2">
+                            <span>Looking for: <strong className="text-[#14211C]">{match.lead.bhk}</strong></span>
+                            <span>·</span>
+                            <span>Budget: <strong className="text-[#14211C]">{match.lead.budgetDisplay}</strong></span>
+                            <span>·</span>
+                            <span>Assigned: {match.lead.assignedAgent}</span>
+                          </div>
+                        </div>
+
+                        {/* Match Score Badge */}
+                        <div className="text-right shrink-0">
+                          <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-[#E3F2EF] text-[#0F766E] border border-[#CCFBF1]">
+                            {match.matchScore}% Match
+                          </span>
+                          <div className="text-[10px] text-[#5B6B65] mt-1 font-medium capitalize">
+                            {match.budgetFit.replace("_", " ")} budget
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Reasons chips */}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {match.reasons.map((reason, idx) => (
+                          <span
+                            key={idx}
+                            className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[#F6F7F5] text-[#5B6B65] border border-[#E3E7E4]"
+                          >
+                            ✓ {reason}
+                          </span>
+                        ))}
+                      </div>
+
+                      {/* Quick Actions */}
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#F0F2F1]">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setMatchedDrawerOpen(false)
+                            router.push(`/c/${companySlug}/dashboard/leads/${match.lead.id}`)
+                          }}
+                          className="text-xs font-bold h-7.5 rounded-lg border-[#E3E7E4]"
+                        >
+                          View Lead Profile
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setMatchedDrawerOpen(false)
+                            router.push(`/c/${companySlug}/dashboard/site-visits`)
+                          }}
+                          className="text-xs font-bold h-7.5 rounded-lg border-[#0F766E] text-[#0F766E] hover:bg-[#E3F2EF]"
+                        >
+                          <Calendar className="size-3 mr-1" />
+                          Book Visit
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            const text = encodeURIComponent(
+                              `Hello ${match.lead.name}! Tailored recommendation based on your inquiry:\n\n` +
+                              `*${matchedProperty.title}* — ${matchedProperty.bhk} in ${matchedProperty.locality}, Pune\n` +
+                              `• Price: *${matchedProperty.priceDisplay}* (${matchedProperty.status})\n` +
+                              `• Area: ${matchedProperty.sqft} sqft\n` +
+                              `• RERA: ${matchedProperty.reraNumber || "Verified"}\n\n` +
+                              `Would you like to schedule a private site visit this weekend?`
+                            )
+                            window.open(`https://wa.me/${match.lead.mobile.replace(/[^0-9]/g, "")}?text=${text}`, "_blank")
+                          }}
+                          className="text-xs font-bold h-7.5 rounded-lg bg-[#25D366] hover:bg-[#20ba5a] text-white"
+                        >
+                          <MessageSquare className="size-3 mr-1" />
+                          Share WhatsApp Brochure
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Drawer Footer */}
+              <div className="p-4 bg-[#F6F7F5] border-t border-[#E3E7E4] flex items-center justify-between">
+                <span className="text-[11px] text-[#5B6B65]">
+                  PropPilot PI-2 Engine evaluates Locality (35%), BHK (30%), Budget ±15% (25%), and Possession timeline (10%).
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMatchedDrawerOpen(false)}
+                  className="text-xs font-bold rounded-xl"
+                >
+                  Done
+                </Button>
               </div>
             </div>
           )}
@@ -909,6 +1082,56 @@ export default function PropertiesPage() {
                     placeholder="Immediate / Dec 2027"
                     className="h-9 text-xs bg-white"
                   />
+                </div>
+              </div>
+
+              {/* Unit Specifications: Tower, Unit, Floor, Facing, Furnishing */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4]">
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C] text-[11px]">Unit No.</Label>
+                  <Input
+                    value={unitNumber}
+                    onChange={(e) => setUnitNumber(e.target.value)}
+                    placeholder="e.g. 1402"
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C] text-[11px]">Tower / Wing</Label>
+                  <Input
+                    value={tower}
+                    onChange={(e) => setTower(e.target.value)}
+                    placeholder="Tower B"
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C] text-[11px]">Facing</Label>
+                  <Select value={facing} onValueChange={(val: any) => setFacing(val)}>
+                    <SelectTrigger className="h-8 text-xs bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="East">East</SelectItem>
+                      <SelectItem value="North">North</SelectItem>
+                      <SelectItem value="North-East">North-East (Vastu)</SelectItem>
+                      <SelectItem value="West">West</SelectItem>
+                      <SelectItem value="South">South</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="font-bold text-[#14211C] text-[11px]">Furnishing</Label>
+                  <Select value={furnishing} onValueChange={(val: any) => setFurnishing(val)}>
+                    <SelectTrigger className="h-8 text-xs bg-white">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white border border-[#E3E7E4] shadow-xl rounded-xl z-50">
+                      <SelectItem value="Unfurnished">Unfurnished</SelectItem>
+                      <SelectItem value="Semi-Furnished">Semi-Furnished</SelectItem>
+                      <SelectItem value="Fully Furnished">Fully Furnished</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 

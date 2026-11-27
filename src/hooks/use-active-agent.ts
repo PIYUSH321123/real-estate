@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
+import { UserRole } from "@/types/real-estate";
 
 export interface ActiveAgent {
   name: string;
   firstName: string;
   email: string;
   role: string;
+  userRole?: UserRole;
   territory: string;
   phone: string;
   avatar: string;
@@ -19,6 +21,7 @@ export interface AgentProfile {
   firstName: string;
   email: string;
   role: string;
+  userRole?: UserRole;
   territory: string;
   phone: string;
   initials: string;
@@ -28,11 +31,24 @@ export interface AgentProfile {
 
 export const INITIAL_AGENTS: AgentProfile[] = [
   {
+    name: "Anita Rao",
+    firstName: "Anita",
+    email: "anita.rao@gharsetu.com",
+    role: "Agency Owner / Admin",
+    userRole: "ADMIN",
+    territory: "All Agency Territories & Operations",
+    phone: "+91 98220 55667",
+    initials: "AR",
+    bg: "bg-[#1E3A8A]",
+    avatar: "/avatars/anita.jpg",
+  },
+  {
     name: "Sameer Khan",
     firstName: "Sameer",
     email: "sameer.khan@gharsetu.com",
-    role: "Senior Property Consultant",
-    territory: "Baner & Wakad 3BHKs",
+    role: "Sales Manager / Team Lead",
+    userRole: "SALES_MANAGER",
+    territory: "Baner & Wakad Team",
     phone: "+91 98220 11223",
     initials: "SK",
     bg: "bg-[#0F766E]",
@@ -42,45 +58,49 @@ export const INITIAL_AGENTS: AgentProfile[] = [
     name: "Pooja Iyer",
     firstName: "Pooja",
     email: "pooja.iyer@gharsetu.com",
-    role: "Luxury Residences Specialist",
-    territory: "Kharadi & Koregaon Park",
+    role: "Field Sales Consultant",
+    userRole: "SALES_AGENT",
+    territory: "Kharadi & Koregaon Park 3BHKs",
     phone: "+91 98220 33445",
     initials: "PI",
     bg: "bg-[#8A4B00]",
     avatar: "/avatars/pooja.jpg",
   },
   {
-    name: "Anita Rao",
-    firstName: "Anita",
-    email: "anita.rao@gharsetu.com",
-    role: "Principal Broker / Partner",
-    territory: "Aundh & Central Pune",
-    phone: "+91 98220 55667",
-    initials: "AR",
-    bg: "bg-[#1E3A8A]",
-    avatar: "/avatars/anita.jpg",
+    name: "Rahul Sharma",
+    firstName: "Rahul",
+    email: "rahul.sharma@gharsetu.com",
+    role: "Pre-sales / Telecaller",
+    userRole: "TELECALLER",
+    territory: "Inbound Meta & Web Queue",
+    phone: "+91 78230 77952",
+    initials: "RS",
+    bg: "bg-[#0284C7]",
+    avatar: "/avatars/rahul.jpg",
   },
   {
     name: "Rohit Jain",
     firstName: "Rohit",
     email: "rohit.jain@gharsetu.com",
-    role: "Commercial & Plots Associate",
-    territory: "Hinjewadi IT Corridor",
+    role: "Marketing Manager",
+    userRole: "MARKETING",
+    territory: "Meta, Google & Portals Campaigns",
     phone: "+91 98220 77889",
     initials: "RJ",
     bg: "bg-[#047857]",
     avatar: "/avatars/rohit.jpg",
   },
   {
-    name: "Rahul Sharma",
-    firstName: "Rahul",
-    email: "rahul.sharma@gharsetu.com",
-    role: "Property Consultant",
-    territory: "Wakad & Hinjewadi 2BHKs",
-    phone: "+91 78230 77952",
-    initials: "RS",
-    bg: "bg-[#0284C7]",
-    avatar: "/avatars/rahul.jpg",
+    name: "Vikram Verma",
+    firstName: "Vikram",
+    email: "vikram.verma@apexrealty.in",
+    role: "Channel Partner / Co-broker",
+    userRole: "CHANNEL_PARTNER",
+    territory: "Pune Broker Network (Apex Realty)",
+    phone: "+91 99220 88990",
+    initials: "VV",
+    bg: "bg-[#7C3AED]",
+    avatar: "/avatars/vikram.jpg",
   },
 ];
 
@@ -88,8 +108,9 @@ export const DEFAULT_AGENT: ActiveAgent = {
   name: "Sameer Khan",
   firstName: "Sameer",
   email: "sameer.khan@gharsetu.com",
-  role: "Senior Property Consultant",
-  territory: "Baner & Wakad 3BHKs",
+  role: "Sales Manager / Team Lead",
+  userRole: "SALES_MANAGER",
+  territory: "Baner & Wakad Team",
   phone: "+91 98220 11223",
   avatar: "/avatars/sameer.jpg",
   initials: "SK",

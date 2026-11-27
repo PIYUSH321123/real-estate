@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import {
   AlertCircle,
   ArrowRight,
@@ -59,6 +59,7 @@ import {
 import { useGharsetuStore } from "@/hooks/use-gharsetu-store"
 import { useActiveAgent } from "@/hooks/use-active-agent"
 import { FollowUpTask, Lead } from "@/types/real-estate"
+import { evaluateComplianceGate } from "@/lib/services/compliance-gate"
 import { toast } from "sonner"
 
 interface CallRecord {
@@ -76,6 +77,7 @@ interface CallRecord {
 
 export default function CallsHubPage() {
   const params = useParams()
+  const router = useRouter()
   const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || "dashboard-realty-hub"
 
   const { followUps, leads, store } = useGharsetuStore()
@@ -188,6 +190,34 @@ export default function CallsHubPage() {
       return
     }
 
+    // Evaluate TRAI TCCCPR & DPDP Compliance Gatekeeper
+    const cleanDigits = targetPhone.replace(/[^0-9]/g, "")
+    const e164 = cleanDigits.startsWith("91") && cleanDigits.length > 10
+      ? `+${cleanDigits}`
+      : `+91${cleanDigits.slice(-10)}`
+
+    const compliance = evaluateComplianceGate({
+      channel: "voice",
+      purpose: "service",
+      phoneNumber: e164,
+      tenantId: "tenant-demo",
+      leadId: lead?.id,
+    })
+
+    if (compliance.decision === "blocked") {
+      toast.error("Call Blocked by Compliance Gatekeeper", {
+        description: `${compliance.reason} (TRAI TCCCPR Enforcement). Gate audit log recorded.`,
+      })
+      return
+    }
+
+    if (compliance.decision === "deferred") {
+      toast.warning("Call Deferred by Compliance Gatekeeper", {
+        description: `${compliance.reason}. Permitted calling window is 09:00 - 21:00 IST.`,
+      })
+      return
+    }
+
     setDialledNumber(targetPhone)
     if (lead) {
       setSelectedLeadForCall(lead)
@@ -204,8 +234,8 @@ export default function CallsHubPage() {
     // Simulate ring -> connect after 2 seconds
     setTimeout(() => {
       setCallStatus("connected")
-      toast.success("Call Connected", {
-        description: `Connected to ${lead?.name || targetPhone} via Cloud PBX.`,
+      toast.success("Call Connected via Cloud PBX", {
+        description: `Connected to ${lead?.name || targetPhone} on compliant 140-series route (${compliance.routeSeries || "140XXXX"}).`,
       })
     }, 2000)
   }
@@ -323,18 +353,29 @@ export default function CallsHubPage() {
           </p>
         </div>
 
-        {/* Assigned Virtual Number Card */}
-        <div className="px-3.5 py-2 rounded-xl bg-white border border-[#E3E7E4] shadow-2xs flex items-center gap-3">
-          <div className="size-8 rounded-lg bg-[#0F766E] text-white flex items-center justify-center font-bold text-xs">
-            <PhoneCall className="size-4" />
-          </div>
-          <div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B6B65] block">
-              Pune Cloud Tracking Line
-            </span>
-            <span className="text-xs font-black text-[#14211C]">
-              +91 (020) 6789 1234
-            </span>
+        <div className="flex items-center gap-3 flex-wrap">
+          <Button
+            variant="outline"
+            onClick={() => router.push(`/c/${companySlug}/dashboard/ai-voice`)}
+            className="border-[#0F766E] text-[#0F766E] hover:bg-[#E3F2EF] text-xs font-bold rounded-xl h-11 px-3 flex items-center gap-1.5 shadow-2xs"
+          >
+            <Sparkles className="size-4" />
+            <span>AI Voice Agent &amp; Scripts</span>
+          </Button>
+
+          {/* Assigned Virtual Number Card */}
+          <div className="px-3.5 py-2 rounded-xl bg-white border border-[#E3E7E4] shadow-2xs flex items-center gap-3">
+            <div className="size-8 rounded-lg bg-[#0F766E] text-white flex items-center justify-center font-bold text-xs">
+              <PhoneCall className="size-4" />
+            </div>
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B6B65] block">
+                Pune Cloud Tracking Line
+              </span>
+              <span className="text-xs font-black text-[#14211C]">
+                +91 (020) 6789 1234
+              </span>
+            </div>
           </div>
         </div>
       </div>

@@ -10,6 +10,32 @@ export function normalizePhone(raw: string): string {
 }
 
 /**
+ * Normalizes phone numbers strictly into E.164 standard format (+91XXXXXXXXXX for India).
+ * Example: "98123 45678" -> "+919812345678"
+ * Example: "+91 98123 45678" -> "+919812345678"
+ */
+export function toE164(raw: string): string {
+  if (!raw) return "";
+  const cleaned = raw.trim();
+  // If already starts with +, clean internal spaces and dashes
+  if (cleaned.startsWith("+")) {
+    const countryPlus = cleaned.slice(1).replace(/\D/g, "");
+    return `+${countryPlus}`;
+  }
+  const digits = cleaned.replace(/\D/g, "");
+  if (digits.length === 10) {
+    return `+91${digits}`;
+  }
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+${digits}`;
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return `+91${digits.slice(1)}`;
+  }
+  return digits.length > 0 ? `+${digits}` : "";
+}
+
+/**
  * Formats a 10-digit Indian mobile number for presentation.
  * Example: "9890145210" -> "+91 98901 45210"
  */

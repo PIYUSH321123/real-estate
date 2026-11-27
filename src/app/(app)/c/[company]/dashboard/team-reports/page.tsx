@@ -19,11 +19,13 @@ import {
   Medal,
   PhoneCall,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Trophy,
   User,
   UserCheck,
+  UserMinus,
   Users,
   Zap,
 } from "lucide-react"
@@ -62,6 +64,10 @@ export default function TeamReportsPage() {
   const [sourceAgent, setSourceAgent] = React.useState("Rohit Jain")
   const [targetAgent, setTargetAgent] = React.useState("Sameer Khan")
   const [reassignCount, setReassignCount] = React.useState("5")
+
+  // Deactivate User State (Page 6 RBAC Rule)
+  const [deactivateModalOpen, setDeactivateModalOpen] = React.useState(false)
+  const [agentToDeactivate, setAgentToDeactivate] = React.useState("Rohit Jain")
 
   // Conversion funnel derived from live CRM data
   const totalLeadsCount = leads.length || 214
@@ -171,6 +177,15 @@ export default function TeamReportsPage() {
     })
   }
 
+  const handleDeactivateMember = (e: React.FormEvent) => {
+    e.preventDefault()
+    const res = store.deactivateUser(agentToDeactivate, "Anita Rao", "ADMIN")
+    setDeactivateModalOpen(false)
+    toast.warning("Consultant Deactivated", {
+      description: res.message,
+    })
+  }
+
   return (
     <div className="flex-1 p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">
       {/* Top Header */}
@@ -190,7 +205,16 @@ export default function TeamReportsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap">
+          <Button
+            type="button"
+            onClick={() => setDeactivateModalOpen(true)}
+            className="border border-[#FCA5A5] bg-white text-[#991B1B] hover:bg-[#FEE2E2] text-xs h-9 px-3 flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+          >
+            <UserMinus className="size-3.5 text-[#DC2626]" />
+            <span>Deactivate Member</span>
+          </Button>
+
           <Button
             type="button"
             onClick={() => setReassignModalOpen(true)}
@@ -571,6 +595,88 @@ export default function TeamReportsPage() {
                 className="w-full bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold text-xs py-2"
               >
                 Confirm Re-allocation &amp; Notify Agent
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Deactivate User Dialog (Page 6 Safety Protocol) */}
+      <Dialog open={deactivateModalOpen} onOpenChange={setDeactivateModalOpen}>
+        <DialogContent className="sm:max-w-[460px] bg-white rounded-2xl p-6">
+          <form onSubmit={handleDeactivateMember}>
+            <DialogHeader>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="p-2 rounded-xl bg-[#FEE2E2] text-[#DC2626]">
+                  <AlertTriangle className="size-5" />
+                </span>
+                <div>
+                  <DialogTitle className="text-base font-bold text-[#14211C]">
+                    Deactivate Team Member
+                  </DialogTitle>
+                  <span className="text-[11px] font-semibold text-[#DC2626]">
+                    Page 6 Automated Lead Safeguard Protocol
+                  </span>
+                </div>
+              </div>
+              <DialogDescription className="text-xs text-[#5B6B65] mt-1.5">
+                When a team member departs or is deactivated, PropPilot automatically transfers all their active leads and tasks to the manager&apos;s queue (<strong className="text-[#14211C]">&quot;Unassigned (Team Lead)&quot;</strong>) to prevent orphan leads or customer abandonment.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid gap-4 py-4 text-xs">
+              <div className="grid gap-1.5">
+                <Label htmlFor="deactivateAgent" className="text-xs font-bold text-[#14211C]">
+                  Select Consultant to Deactivate
+                </Label>
+                <Select value={agentToDeactivate} onValueChange={setAgentToDeactivate}>
+                  <SelectTrigger id="deactivateAgent" className="text-xs bg-[#F6F7F5] border-[#CCD4CE] text-[#14211C]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="text-xs bg-white z-50">
+                    {agents.map((ag) => (
+                      <SelectItem key={ag.name} value={ag.name}>
+                        {ag.name} ({ag.role})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="p-3 bg-[#FEF3C7] border border-[#FDE68A] rounded-xl space-y-1.5">
+                <div className="text-[11px] font-bold text-[#92400E] flex items-center gap-1.5">
+                  <ShieldCheck className="size-3.5" />
+                  <span>Cascade Protection Summary</span>
+                </div>
+                <div className="text-[11px] text-[#78350F]">
+                  Target Queue: <strong className="font-bold">Unassigned (Team Lead)</strong>
+                  <br />
+                  Active Leads Transferred:{" "}
+                  <strong className="font-bold text-[#B45309]">
+                    {leads.filter((l) => (l.assignedAgent || "").toLowerCase() === agentToDeactivate.toLowerCase() && l.status !== "Lost" && l.status !== "Booked / Won").length} active leads
+                  </strong>
+                  <br />
+                  Immutable Audit Log: Written to system ledger with owner authorization.
+                </div>
+              </div>
+            </div>
+
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeactivateModalOpen(false)}
+                className="text-xs text-[#5B6B65]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                className="bg-[#DC2626] hover:bg-[#B91C1C] text-white font-bold text-xs shadow-xs"
+              >
+                Deactivate &amp; Transfer Queue
               </Button>
             </DialogFooter>
           </form>

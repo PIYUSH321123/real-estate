@@ -1,9 +1,38 @@
+import {
+  ComplianceChannel,
+  CompliancePurpose,
+  GateDecision,
+  NumberSeries,
+  Enquiry,
+  ConsentProof,
+  ConsentRecord,
+  OptOutRecord,
+  ComplianceLog,
+  ComplianceStats,
+  NumberRouteItem,
+} from "./compliance";
+
+export type {
+  ComplianceChannel,
+  CompliancePurpose,
+  GateDecision,
+  NumberSeries,
+  Enquiry,
+  ConsentProof,
+  ConsentRecord,
+  OptOutRecord,
+  ComplianceLog,
+  ComplianceStats,
+  NumberRouteItem,
+};
+
 export type UserRole =
-  | "ADMIN"          // Agency Owner / Admin
-  | "SALES_MANAGER"  // Sales Team Lead / Manager
-  | "SALES_AGENT"    // Property Consultant / Agent
-  | "TELECALLER"     // Inbound & Outbound Calling Agent
-  | "MARKETING";     // Campaigns & Channel Partner Coordinator
+  | "ADMIN"            // Agency Owner / Admin
+  | "SALES_MANAGER"    // Sales Team Lead / Manager
+  | "SALES_AGENT"      // Property Consultant / Agent
+  | "TELECALLER"       // Inbound & Outbound Calling Agent
+  | "MARKETING"        // Campaigns & Ad Studio Coordinator
+  | "CHANNEL_PARTNER"; // External Broker / Co-broker Network Partner
 
 export interface TeamMember {
   id: string;
@@ -63,25 +92,75 @@ export type LeadStatus =
   | "New"
   | "Contacted"
   | "Qualified"
+  | "Site Visit Scheduled"
   | "Site visit scheduled"
+  | "Site Visit Done"
   | "Visited"
   | "Negotiation"
+  | "Booked / Won"
   | "Booking"
   | "Won"
+  | "Nurture"
   | "Lost";
 
 export type LeadStage = LeadStatus;
+
+export type PropPilotStage =
+  | "New"
+  | "Contacted"
+  | "Qualified"
+  | "Site Visit Scheduled"
+  | "Site Visit Done"
+  | "Negotiation"
+  | "Booked / Won"
+  | "Nurture"
+  | "Lost";
+
+export const PROPPILOT_STAGES: PropPilotStage[] = [
+  "New",
+  "Contacted",
+  "Qualified",
+  "Site Visit Scheduled",
+  "Site Visit Done",
+  "Negotiation",
+  "Booked / Won",
+  "Nurture",
+  "Lost",
+];
 
 export const ALL_LEAD_STAGES: LeadStage[] = [
   "New",
   "Contacted",
   "Qualified",
-  "Site visit scheduled",
-  "Visited",
+  "Site Visit Scheduled",
+  "Site Visit Done",
   "Negotiation",
-  "Booking",
-  "Won",
+  "Booked / Won",
+  "Nurture",
   "Lost",
+];
+
+export type CanonicalLostReason =
+  | "budget"
+  | "location"
+  | "bought_elsewhere"
+  | "not_reachable"
+  | "fake"
+  | "other";
+
+export interface CanonicalLostReasonOption {
+  code: CanonicalLostReason;
+  label: string;
+  description: string;
+}
+
+export const CANONICAL_LOST_REASONS: CanonicalLostReasonOption[] = [
+  { code: "budget", label: "Over Budget / Price Sensitive", description: "Pricing or payment schedule outside client budget" },
+  { code: "location", label: "Location Mismatch", description: "Preferences outside active project zones" },
+  { code: "bought_elsewhere", label: "Bought Elsewhere", description: "Purchased from another developer or broker" },
+  { code: "not_reachable", label: "Unreachable / Invalid Contact", description: "No answer across 4+ attempts or wrong number" },
+  { code: "fake", label: "Fake / Junk Enquiry", description: "Spam bot, competitor probe, or invalid lead" },
+  { code: "other", label: "Other", description: "Custom reason explained in detailed notes" },
 ];
 
 export interface Contact {
@@ -127,13 +206,13 @@ export type LeadActivity = Activity;
 
 export interface AuditLog {
   id: string;
-  entityType: "lead" | "contact" | "deal" | "property" | "site_visit";
+  entityType: "lead" | "contact" | "deal" | "property" | "site_visit" | "user";
   entityId: string;
-  action: "CREATE" | "UPDATE" | "STAGE_CHANGE" | "DELETE" | "ASSIGN";
+  action: "CREATE" | "UPDATE" | "STAGE_CHANGE" | "DELETE" | "ASSIGN" | "EXPORT" | "DEACTIVATE";
   actorId: string;
   actorName: string;
   actorRole: UserRole;
-  changes?: Record<string, { from: unknown; to: unknown }>;
+  changes?: Record<string, { from: unknown; to: unknown } | unknown>;
   createdAt: string;
 }
 
@@ -188,19 +267,31 @@ export interface LostReason {
 
 export interface Lead {
   id: string;
+  tenantId?: string;
   contactId?: string;
   contact?: Contact;
   name: string;
   mobile: string;
   normalizedPhone?: string;
+  phoneE164?: string;
   email?: string;
+  enquiries?: Enquiry[];
   budgetDisplay: string;
+  budgetPaise?: number; // Integer paise (₹1 = 100 paise)
   budgetMin?: number;
   budgetMax?: number;
   bhk: string;
   locality: string;
+  localities?: string[];
   city: string;
+  purpose?: "end_use" | "investment";
+  timeline?: "immediate" | "3_months" | "6_months" | "exploring";
+  loanNeeded?: boolean;
   source: LeadSource;
+  sourceRef?: string;
+  campaignId?: string;
+  propertyId?: string;
+  propertyTitle?: string;
   assignedAgent: string;
   assignedAgentId?: string;
   status: LeadStatus;
@@ -208,6 +299,8 @@ export interface Lead {
   heat: LeadHeat;
   scoreReason?: string;
   nextBestAction?: string;
+  slaStatus?: "healthy" | "approaching_breach" | "breached";
+  slaDueAt?: string;
   tags?: string[];
   activities?: Activity[];
   shortlistedProperties?: string[];
@@ -226,6 +319,12 @@ export interface Lead {
   };
   forceCreateReason?: string;
   notes?: string;
+  consentSummary?: {
+    hasCallConsent: boolean;
+    text_version: string;
+    capturedAt: string;
+    source: string;
+  };
 }
 
 export type PropertyStatus = "Ready" | "Under construction" | "Available" | "Sold";
@@ -242,6 +341,8 @@ export interface Property {
   sqft: number;
   price: number;
   priceDisplay: string;
+  pricePaise?: number; // Integer paise (₹1 = 100 paise)
+  pricePerSqft?: number;
   status: PropertyStatus;
   type: PropertyType;
   imageUrl?: string;
@@ -251,6 +352,14 @@ export interface Property {
   possessionDate?: string;
   reraNumber?: string;
   amenities?: string[];
+  unitNumber?: string;
+  tower?: string;
+  floor?: number | string;
+  facing?: "East" | "North" | "North-East" | "West" | "South";
+  furnishing?: "Unfurnished" | "Semi-Furnished" | "Fully Furnished";
+  carpetAreaSqft?: number;
+  isShared?: boolean;
+  coBrokeSplit?: string;
 }
 
 export type SiteVisitStatus = "Confirmed" | "Awaiting reply" | "Completed" | "Cancelled" | "Rescheduled";

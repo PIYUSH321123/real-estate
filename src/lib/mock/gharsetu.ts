@@ -342,3 +342,240 @@ export const INITIAL_LOST_REASONS: LostReason[] = [
     displayOrder: 6,
   },
 ];
+
+// ============================================================================
+// PROPPILOT COMPLIANCE, CONSENTS & TRAI GATE DATA (Screen W21)
+// ============================================================================
+
+import {
+  ConsentRecord,
+  OptOutRecord,
+  ComplianceLog,
+  NumberRouteItem,
+  ComplianceStats,
+} from "@/types/compliance";
+
+export const INITIAL_CONSENTS: ConsentRecord[] = [
+  {
+    id: "con-1",
+    contactId: "cont-1",
+    phone_e164: "+919812345678",
+    channel: "call",
+    purpose: "service",
+    status: "active",
+    source: "99acres form",
+    proof: {
+      url: "https://99acres.com/project/skyline-heights/lead-form",
+      ip: "103.212.144.12",
+      text_version: "v3",
+      timestamp: "2026-11-24T10:42:00Z",
+    },
+    createdAt: "2026-11-24T10:42:00Z",
+  },
+  {
+    id: "con-2",
+    contactId: "cont-1",
+    phone_e164: "+919812345678",
+    channel: "whatsapp",
+    purpose: "service",
+    status: "active",
+    source: "99acres form",
+    proof: {
+      url: "https://99acres.com/project/skyline-heights/lead-form",
+      ip: "103.212.144.12",
+      text_version: "v3",
+      timestamp: "2026-11-24T10:42:00Z",
+    },
+    createdAt: "2026-11-24T10:42:00Z",
+  },
+  {
+    id: "con-3",
+    contactId: "cont-2",
+    phone_e164: "+919900122334",
+    channel: "call",
+    purpose: "service",
+    status: "active",
+    source: "Meta Lead Ad",
+    proof: {
+      url: "https://facebook.com/ads/form/661829102",
+      ip: "49.36.128.45",
+      text_version: "v3",
+      timestamp: "2026-11-25T08:15:00Z",
+    },
+    createdAt: "2026-11-25T08:15:00Z",
+  },
+];
+
+export const INITIAL_OPTOUTS: OptOutRecord[] = [
+  {
+    id: "opt-1",
+    phone_e164: "+919923088990",
+    channel: "all",
+    scope: "tenant",
+    reason: "Spoken on call: 'don't call me'",
+    createdAt: "2026-11-19T10:41:00Z",
+  },
+  {
+    id: "opt-2",
+    phone_e164: "+919876543210",
+    channel: "whatsapp",
+    scope: "tenant",
+    reason: "WhatsApp keyword STOP received",
+    createdAt: "2026-11-20T14:10:00Z",
+  },
+];
+
+export const INITIAL_COMPLIANCE_LOGS: ComplianceLog[] = [
+  {
+    id: "comp-1",
+    subject: "call",
+    contactId: "cont-1",
+    contactName: "Rahul Sharma",
+    contactPhone: "+919812345678",
+    type: "AI call · service",
+    checks: {
+      consent: { passed: true, details: "Consent v3 from 99acres form" },
+      optOut: { passed: true, details: "Not opted out" },
+      dnd: { passed: true, details: "Service communication overrides DND" },
+      timeWindow: { passed: true, details: "Within window 09:00–21:00 IST", istTime: "10:43:12 IST" },
+      frequencyCap: { passed: true, details: "1st call today (cap: 2/day)", callsToday: 0, callsThisWeek: 0 },
+      spamRisk: { passed: true, details: "Answer rate 71%, block rate 4.1%", answerRatePct: 71, blockRatePct: 4.1 },
+    },
+    decision: "Allowed",
+    reason: "Consent v3 from 99acres form, within window",
+    numberSeries: "1600 (service)",
+    triggeredBy: "Automation: 60-second first touch",
+    createdAt: "2026-11-25T05:13:12Z", // 10:43:12 IST
+  },
+  {
+    id: "comp-2",
+    subject: "message",
+    contactId: "cont-opt-1",
+    contactName: "Vikram Singh",
+    contactPhone: "+919923088990",
+    type: "WhatsApp · marketing",
+    checks: {
+      consent: { passed: false, details: "Consent revoked" },
+      optOut: { passed: false, details: "Opted out on 19 Nov (spoken on call)" },
+      dnd: { passed: true, details: "Promotional DND scrub passed" },
+      timeWindow: { passed: true, details: "Within window 09:00–21:00 IST", istTime: "10:41:05 IST" },
+      frequencyCap: { passed: true, details: "0 msgs sent today", callsToday: 0, callsThisWeek: 0 },
+      spamRisk: { passed: true, details: "Normal health", answerRatePct: 71, blockRatePct: 4.1 },
+    },
+    decision: "Blocked",
+    reason: "Opted out on 19 Nov (spoken on call)",
+    numberSeries: "140 (promotional)",
+    triggeredBy: "Campaign: Kharadi resale",
+    createdAt: "2026-11-25T05:11:05Z", // 10:41:05 IST
+  },
+  {
+    id: "comp-3",
+    subject: "call",
+    contactId: "cont-csv-unknown",
+    contactName: "+91 98765 XXXXX",
+    contactPhone: "+919876500000",
+    type: "AI call · service",
+    checks: {
+      consent: { passed: false, details: "No active consent proof" },
+      optOut: { passed: true, details: "Not in opt-out list" },
+      dnd: { passed: true, details: "Service call" },
+      timeWindow: { passed: true, details: "Within window", istTime: "10:38:47 IST" },
+      frequencyCap: { passed: true, details: "0 calls today", callsToday: 0, callsThisWeek: 0 },
+      spamRisk: { passed: true, details: "Normal health", answerRatePct: 71, blockRatePct: 4.1 },
+    },
+    decision: "Blocked",
+    reason: "No consent record (CSV import)",
+    numberSeries: "1600 (service)",
+    triggeredBy: "Neha Shah",
+    createdAt: "2026-11-25T05:08:47Z", // 10:38:47 IST
+  },
+  {
+    id: "comp-4",
+    subject: "call",
+    contactId: "cont-deepa",
+    contactName: "Deepa Iyer",
+    contactPhone: "+919845066778",
+    type: "AI call · service",
+    checks: {
+      consent: { passed: true, details: "Consent v3 from MagicBricks" },
+      optOut: { passed: true, details: "Not in opt-out list" },
+      dnd: { passed: true, details: "Service call" },
+      timeWindow: { passed: true, details: "Within window", istTime: "10:30:02 IST" },
+      frequencyCap: { passed: false, details: "2 attempts already placed today", callsToday: 2, callsThisWeek: 3 },
+      spamRisk: { passed: true, details: "Normal health", answerRatePct: 71, blockRatePct: 4.1 },
+    },
+    decision: "Blocked",
+    reason: "Frequency cap: 2 attempts today",
+    numberSeries: "1600 (service)",
+    triggeredBy: "Automation retry",
+    createdAt: "2026-11-25T05:00:02Z", // 10:30:02 IST
+  },
+  {
+    id: "comp-5",
+    subject: "call",
+    contactId: "cont-pooja",
+    contactName: "Pooja Gupta",
+    contactPhone: "+919822099887",
+    type: "AI call · service",
+    checks: {
+      consent: { passed: true, details: "Consent v3 from Website" },
+      optOut: { passed: true, details: "Not in opt-out list" },
+      dnd: { passed: true, details: "Service call" },
+      timeWindow: { passed: false, details: "Outside window 09:00–21:00 IST (current 21:04 IST)", istTime: "21:04:55 IST" },
+      frequencyCap: { passed: true, details: "0 calls today", callsToday: 0, callsThisWeek: 0 },
+      spamRisk: { passed: true, details: "Normal health", answerRatePct: 71, blockRatePct: 4.1 },
+    },
+    decision: "Deferred",
+    reason: "Outside window; queued for 09:00",
+    numberSeries: "1600 (service)",
+    triggeredBy: "Automation: 60-second first touch",
+    createdAt: "2026-11-24T15:34:55Z", // 21:04:55 IST
+  },
+];
+
+export const INITIAL_NUMBER_ROUTES: NumberRouteItem[] = [
+  {
+    id: "route-1",
+    number: "1600 XX XXXX",
+    series: "1600 (service)",
+    use: "AI qualification, reminders",
+    status: "Pending partner",
+    purpose: "service",
+    displayNumber: "1600-267-9000",
+    description: "AI qualification & reminders",
+    dndRule: "Overrides DND with affirmative consent v3",
+  },
+  {
+    id: "route-2",
+    number: "+91 20 7XXX XX01",
+    series: "Virtual (CPaaS)",
+    use: "Click-to-call, inbound IVR",
+    status: "Active",
+    purpose: "virtual",
+    displayNumber: "+91 20 7196 9001",
+    description: "Click-to-call, masked inbound/outbound IVR",
+    dndRule: "Direct customer interaction",
+  },
+  {
+    id: "route-3",
+    number: "140 XX XXXX",
+    series: "140 (promotional)",
+    use: "Promo campaigns (V2)",
+    status: "Not set up",
+    purpose: "promotional",
+    displayNumber: "140-998-0001",
+    description: "Promo campaigns & broadcasts",
+    dndRule: "Must scrub clean against national DND",
+  },
+];
+
+export const INITIAL_COMPLIANCE_STATS: ComplianceStats = {
+  leadsWithCallConsentPct: 92,
+  callsBlockedMtd: 312,
+  optOutsMtd: 48,
+  aiAnswerRatePct: 71,
+  blockRatePct: 4.1,
+  numberHealth: "Good",
+  isSpamPaused: false,
+};
+
