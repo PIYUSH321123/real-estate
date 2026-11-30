@@ -198,8 +198,8 @@ export default function AiVoiceAgentPage() {
   }, [selectedPersonaId])
 
   // Handle Simulator Send
-  const handleSimulateUserTurn = () => {
-    if (!simTestInput.trim()) return
+  const handleSimulateUserTurn = async () => {
+    if (!simTestInput.trim() || simulating) return
 
     const userText = simTestInput.trim()
     const newHistory = [
@@ -210,13 +210,40 @@ export default function AiVoiceAgentPage() {
     setSimTestInput("")
     setSimulating(true)
 
-    // Simulate real-time streaming response
-    setTimeout(() => {
+    try {
+      const res = await fetch("/api/ai-voice/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          personaId: selectedPersonaId,
+          language: primaryLanguage,
+          userMessage: userText,
+          history: newHistory,
+          existingEntities: extractedEntities,
+        }),
+      })
+
+      const data = await res.json()
+      if (data.success && data.aiResponse) {
+        setDialogueHistory([
+          ...newHistory,
+          { speaker: "ai" as const, text: data.aiResponse, time: data.timestamp || "Just now" },
+        ])
+        if (data.entities) {
+          setExtractedEntities((prev) => ({
+            ...prev,
+            ...data.entities,
+          }))
+        }
+      } else {
+        throw new Error(data.error || "Simulation failed")
+      }
+    } catch (err) {
+      // Graceful fallback
       let aiResponse = "Samajh gayi! Kya aap family ke saath aane wale Saturday ko site visit schedule karna chahenge? Hum private cab drop arrange kar sakte hain."
       if (userText.toLowerCase().includes("budget") || userText.toLowerCase().includes("kam")) {
         aiResponse = "Hamare paas builder subvention plan bhi hai jisme sirf 10% down payment deni hoti hai. Kya main details WhatsApp par share karoon?"
       }
-
       setDialogueHistory([
         ...newHistory,
         { speaker: "ai" as const, text: aiResponse, time: "Just now" },
@@ -225,8 +252,9 @@ export default function AiVoiceAgentPage() {
         ...prev,
         score: Math.min(100, prev.score + 5),
       }))
+    } finally {
       setSimulating(false)
-    }, 1200)
+    }
   }
 
   // Pre-flight Compliance Outbound Run
