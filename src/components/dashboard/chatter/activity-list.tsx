@@ -365,7 +365,7 @@ export function ActivityList({
                   id="outcome-notes"
                   value={outcomeNotes}
                   onChange={(e) => setOutcomeNotes(e.target.value)}
-                  placeholder="e.g. Client confirmed budget of ₹1.4 Cr and requested Sunday 11 AM site visit for Skyline Heights."
+                  placeholder="Outcome notes and next action details"
                   className="min-h-[80px] text-xs"
                   required
                 />
@@ -425,7 +425,7 @@ export function ActivityList({
                       <Input
                         value={nextSummary}
                         onChange={(e) => setNextSummary(e.target.value)}
-                        placeholder="e.g. Conduct walkthrough at Skyline Heights"
+                        placeholder="Summary of next scheduled step"
                         className="h-8 text-xs bg-white"
                         required
                       />

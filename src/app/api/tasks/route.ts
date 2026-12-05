@@ -1,22 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gharsetuStore } from "@/lib/mock/store";
-import { UserRole } from "@/types/real-estate";
+import db from "@/lib/db";
+import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
 
-// GET /api/tasks - Retrieve role-scoped tasks with filtering and summary
 export async function GET(request: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
-    const statusParam = searchParams.get("status"); // "Due today" | "Overdue" | "Upcoming" | "Completed" | "all"
+    const statusParam = searchParams.get("status");
     const agentParam = searchParams.get("agent");
-    const role = (request.headers.get("x-user-role") as UserRole) || "SALES_AGENT";
-    const currentUserName = request.headers.get("x-user-name") || "Sameer Khan";
 
-    let tasks = [...gharsetuStore.followUps];
+    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
+    let tasks = [...bootstrap.followUps];
 
-    // RBAC: Agents see only their assigned tasks unless manager or admin
-    if (role === "SALES_AGENT") {
+    if (ctx.userRole === "SALES_AGENT") {
       tasks = tasks.filter(
-        (t) => (t.agentName || "").toLowerCase().trim() === currentUserName.toLowerCase().trim()
+        (t) => (t.agentName || "").toLowerCase().trim() === ctx.userName.toLowerCase().trim()
       );
     } else if (agentParam && agentParam !== "all") {
       tasks = tasks.filter(
@@ -24,14 +26,13 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Status filter
     if (statusParam && statusParam !== "all") {
       tasks = tasks.filter((t) => t.status === statusParam);
     }
 
-    const dueToday = gharsetuStore.followUps.filter((t) => t.status === "Due today").length;
-    const overdue = gharsetuStore.followUps.filter((t) => t.status === "Overdue").length;
-    const completedThisWeek = gharsetuStore.followUps.filter((t) => t.status === "Completed").length;
+    const dueToday = bootstrap.followUps.filter((t) => t.status === "Due today").length;
+    const overdue = bootstrap.followUps.filter((t) => t.status === "Overdue").length;
+    const completedThisWeek = bootstrap.followUps.filter((t) => t.status === "Completed").length;
 
     return NextResponse.json({
       success: true,
@@ -40,7 +41,6 @@ export async function GET(request: NextRequest) {
         dueToday,
         overdue,
         completedThisWeek,
-        scorecards: gharsetuStore.getAgentScorecards(),
       },
     });
   } catch (error) {
@@ -52,9 +52,13 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/tasks - Create follow-up task
 export async function POST(request: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const body = await request.json();
     const { leadId, leadName, task, agentName, dueDate, dueTime, priority, taskType } = body;
 
@@ -65,22 +69,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const createdTask = gharsetuStore.addFollowUp({
-      leadId: leadId || `lead-${Date.now()}`,
-      leadName,
-      task,
-      taskType: taskType || "call",
-      agentName: agentName || "Sameer Khan",
-      dueDate: dueDate || new Date().toISOString().split("T")[0],
-      dueTime: dueTime || "Today",
-      status: "Due today",
-      priority: priority || "Medium",
+    const created = await db.followUpTask.create({
+      data: {
+        companyId: ctx.companyId,
+        leadId: leadId || null,
+        leadName: String(leadName),
+        task: String(task),
+        taskType: String(taskType || "call"),
+        agentName: String(agentName || ctx.userName),
+        agentId: ctx.userId,
+        dueDate: String(dueDate || new Date().toISOString().split("T")[0]),
+        dueTime: String(dueTime || "Today"),
+        status: "Due today",
+        priority: String(priority || "Medium"),
+      },
     });
 
-    return NextResponse.json(
-      { success: true, data: createdTask },
-      { status: 201 }
-    );
+    return NextResponse.json({ success: true, data: created }, { status: 201 });
   } catch (error) {
     console.error("Failed to create task:", error);
     return NextResponse.json(

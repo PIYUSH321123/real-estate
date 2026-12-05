@@ -173,7 +173,7 @@ export function LeadChatter({
   const applyTemplate = (templateType: "brochure" | "visit" | "followup") => {
     if (templateType === "brochure") {
       setMsgContent(
-        `Hello ${lead.name}! Here is the verified brochure & floor plans for ${lead.locality} projects matching your ${lead.bhk} preference: https://gharsetu.com/p/${lead.locality.toLowerCase()}-brochure. Let us know when you would like to schedule a walkthrough!`
+        `Hello ${lead.name}! Here is the verified brochure & floor plans for ${lead.locality} projects matching your ${lead.bhk} preference: ${process.env.NEXT_PUBLIC_APP_URL || ""}/properties/${lead.locality.toLowerCase()}-brochure. Let us know when you would like to schedule a walkthrough!`
       )
     } else if (templateType === "visit") {
       setMsgContent(

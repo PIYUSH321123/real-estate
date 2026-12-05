@@ -1,26 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { gharsetuStore } from "@/lib/mock/store";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
 const AssignSchema = z.object({
   agentName: z.string().min(1, "Agent name is required"),
   leadIds: z.array(z.string()).optional(),
-  actorName: z.string().optional().default("Admin"),
 });
 
-/**
- * POST /v1/leads/[id]/assign
- * Supports assigning the target lead, or bulk assigning an array of leadIds if supplied.
- */
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { id } = await params;
     const rawBody = await req.json();
     const parsed = AssignSchema.safeParse(rawBody);
-
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten().fieldErrors },
@@ -28,38 +28,21 @@ export async function POST(
       );
     }
 
-    const { agentName, leadIds, actorName } = parsed.data;
+    const { agentName, leadIds } = parsed.data;
+    const targets = leadIds && leadIds.length > 0 ? leadIds : [id];
 
-    // Bulk assignment case
-    if (leadIds && leadIds.length > 0) {
-      const assigned = gharsetuStore.bulkAssignLeads(leadIds, agentName, actorName);
-      return NextResponse.json(
-        {
-          success: true,
-          count: assigned.length,
-          message: `Successfully assigned ${assigned.length} leads to ${agentName}.`,
-          leads: assigned,
-        },
-        { status: 200 }
-      );
-    }
+    const res = await db.lead.updateMany({
+      where: { id: { in: targets }, companyId: ctx.companyId },
+      data: { assignedAgentName: agentName },
+    });
 
-    // Single lead assignment
-    const updatedLead = gharsetuStore.assignLead(id, agentName, actorName);
-    if (!updatedLead) {
-      return NextResponse.json({ error: `Lead ${id} not found.` }, { status: 404 });
-    }
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: `Lead ${id} assigned to ${agentName}.`,
-        lead: updatedLead,
-      },
-      { status: 200 }
-    );
+    return NextResponse.json({
+      success: true,
+      count: res.count,
+      message: `Successfully assigned ${res.count} lead(s) to ${agentName}.`,
+    });
   } catch (error) {
     console.error("POST /v1/leads/[id]/assign error:", error);
-    return NextResponse.json({ error: "Failed to assign lead." }, { status: 500 });
+    return NextResponse.json({ error: "Failed to assign leads." }, { status: 500 });
   }
 }

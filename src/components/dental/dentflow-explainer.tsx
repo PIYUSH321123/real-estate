@@ -13,11 +13,48 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-    EXPLAINER_LANGUAGES,
-    DENTAL_CHART_PATIENT,
-    ExplainerLanguageData,
-} from "@/lib/mock/dentflow";
+export interface ExplainerLanguageData {
+    code: string;
+    label: string;
+    what: string;
+    wait: string;
+    recovery: string;
+    options: {
+        a: { title: string; price: string; note: string };
+        b: { title: string; price: string; note: string };
+        c: { title: string; price: string; note: string };
+    };
+    whatsappPreview: {
+        text: string;
+        bestOption: string;
+    };
+}
+
+const DENTAL_CHART_PATIENT = {
+    doctor: "Clinician",
+    doctorRole: "Staff",
+    doctorInitials: "CL",
+    branch: "Main Branch",
+};
+
+const EXPLAINER_LANGUAGES: ExplainerLanguageData[] = [
+    {
+        code: "en",
+        label: "English",
+        what: "Summary note pending assessment.",
+        wait: "Consult your provider for timeline details.",
+        recovery: "Follow standard post-visit instructions.",
+        options: {
+            a: { title: "Option A", price: "—", note: "Standard care" },
+            b: { title: "Option B", price: "—", note: "Alternative" },
+            c: { title: "Option C", price: "—", note: "Consultation" },
+        },
+        whatsappPreview: {
+            text: "Summary note ready for review.",
+            bestOption: "Select an option",
+        },
+    },
+];
 import { toast } from "sonner";
 
 interface DentflowExplainerProps {
@@ -31,16 +68,15 @@ interface DentflowExplainerProps {
 }
 
 export function DentflowExplainer({
-    patientName = "Priya Deshmukh",
-    patientMobile = "+91 98201 54321",
+    patientName = "Patient",
+    patientMobile = "",
     doctorName = DENTAL_CHART_PATIENT.doctor,
-    planId = "TP-2231",
-    toothId = "36",
+    planId = "",
+    toothId = "",
     branchName = DENTAL_CHART_PATIENT.branch,
     onBackToChart,
 }: DentflowExplainerProps) {
-    // Default to Hindi (hi) as shown in the screenshot
-    const [selectedLangCode, setSelectedLangCode] = useState<string>("hi");
+    const [selectedLangCode, setSelectedLangCode] = useState<string>("en");
     const [selectedOption, setSelectedOption] = useState<"a" | "b" | "c">("a");
 
     // Checkboxes
@@ -52,7 +88,7 @@ export function DentflowExplainer({
     const [searchQuery, setSearchQuery] = useState("");
 
     const currentLang: ExplainerLanguageData =
-        EXPLAINER_LANGUAGES.find((l) => l.code === selectedLangCode) || EXPLAINER_LANGUAGES[1];
+        EXPLAINER_LANGUAGES.find((l) => l.code === selectedLangCode) || EXPLAINER_LANGUAGES[0];
 
     const handleSendWhatsApp = () => {
         if (!doctorApproved) {

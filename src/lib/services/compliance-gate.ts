@@ -9,7 +9,7 @@ import {
   OptOutRecord,
 } from "@/types/compliance";
 import { toE164 } from "@/lib/utils/phone-normalize";
-import { gharsetuStore } from "@/lib/mock/store";
+import { gharsetuStore } from "@/lib/store/crm-store";
 
 export interface EvaluateGateParams {
   contactId: string;

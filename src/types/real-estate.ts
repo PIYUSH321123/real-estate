@@ -46,6 +46,21 @@ export interface TeamMember {
   agency: string;
   branch: string;
   activeLeadsCount: number;
+  miniSiteSlug?: string;
+}
+
+export interface AgentMiniSite {
+  id: string;
+  userId?: string;
+  agentName: string;
+  agentEmail?: string;
+  slug: string;
+  template: string;
+  headline?: string;
+  bio?: string;
+  whatsappPhone?: string;
+  published: boolean;
+  updatedAt: string;
 }
 
 export interface MetricKpi {

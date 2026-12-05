@@ -1,96 +1,72 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { gharsetuStore } from "@/lib/mock/store";
+import db from "@/lib/db";
+import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
 import { toE164 } from "@/lib/utils/phone-normalize";
-import { LeadStage, UserRole } from "@/types/real-estate";
 import { maskPhoneNumber, shouldMaskPhone } from "@/lib/auth/rbac";
 
 const PatchLeadSchema = z.object({
   stage: z.string().optional(),
   status: z.string().optional(),
   lost_reason: z.string().optional(),
-  lostFeedback: z.string().optional(),
   assignedAgent: z.string().optional(),
-  budgetPaise: z.number().int().positive().optional(),
   budgetDisplay: z.string().optional(),
   bhk: z.string().optional(),
   locality: z.string().optional(),
-  localities: z.array(z.string()).optional(),
-  purpose: z.enum(["end_use", "investment"]).optional(),
-  timeline: z.enum(["immediate", "3_months", "6_months", "exploring"]).optional(),
-  loanNeeded: z.boolean().optional(),
   notes: z.string().optional(),
-  actorName: z.string().optional().default("Sameer Khan"),
-  actorRole: z.enum(["ADMIN", "SALES_AGENT", "TELECALLER", "SALES_MANAGER", "MARKETING", "CHANNEL_PARTNER"]).optional().default("SALES_AGENT"),
 });
 
-/**
- * GET /v1/leads/[id]
- * Returns full lead record with consent proof, SLA details, and enquiry history.
- */
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { id } = await params;
-    const lead = gharsetuStore.leads.find((l) => l && l.id === id);
+    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
+    const lead = bootstrap.leads.find((l) => l.id === id);
 
     if (!lead) {
       return NextResponse.json({ error: `Lead ${id} not found.` }, { status: 404 });
     }
 
-    // Attach consent status
     const phoneE164 = toE164(lead.mobile);
-    const activeConsent = gharsetuStore.consents.find(
-      (c) => (toE164(c.phone_e164) === phoneE164 || c.contactId === lead.contactId) && c.status === "active"
+    const activeConsent = bootstrap.consents.find(
+      (c) => toE164(c.phone_e164) === phoneE164 && c.status === "active"
     );
 
-    const consentSummary = {
+    const outputLead = shouldMaskPhone(ctx.userRole)
+      ? { ...lead, mobile: maskPhoneNumber(lead.mobile) }
+      : lead;
+
+    return NextResponse.json({
+      lead: outputLead,
       hasCallConsent: Boolean(activeConsent),
-      text_version: activeConsent?.proof?.text_version || "v3",
-      capturedAt: activeConsent?.createdAt || lead.createdAt,
-      source: activeConsent?.source || `${lead.source} inbound`,
-    };
-
-    const userRole = (req.headers.get("x-user-role") || "ADMIN") as UserRole;
-    const userAgentName = req.headers.get("x-agent-name") || "";
-    const isOwn = userAgentName && (lead.assignedAgent || "").toLowerCase() === userAgentName.toLowerCase();
-
-    const masked = shouldMaskPhone(userRole, !!isOwn);
-    const displayMobile = masked ? maskPhoneNumber(lead.mobile) : lead.mobile;
-    const displayE164 = masked ? maskPhoneNumber(phoneE164) : phoneE164;
-
-    return NextResponse.json(
-      {
-        lead: {
-          ...lead,
-          mobile: displayMobile,
-          phoneE164: displayE164,
-          consentSummary,
-        },
-      },
-      { status: 200 }
-    );
+      consentProof: activeConsent?.proof || null,
+    });
   } catch (error) {
     console.error("GET /v1/leads/[id] error:", error);
     return NextResponse.json({ error: "Failed to fetch lead." }, { status: 500 });
   }
 }
 
-/**
- * PATCH /v1/leads/[id]
- * Updates lead fields, requirement details, or stage with mandatory lost_reason check.
- */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { id } = await params;
     const rawBody = await req.json();
     const parsed = PatchLeadSchema.safeParse(rawBody);
-
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Validation failed", details: parsed.error.flatten().fieldErrors },
@@ -98,56 +74,28 @@ export async function PATCH(
       );
     }
 
-    const data = parsed.data;
-    const targetStage = data.stage || data.status;
-
-    // Handle Stage Transition
-    if (targetStage) {
-      const result = gharsetuStore.moveLeadStage(
-        id,
-        targetStage as LeadStage,
-        data.actorName,
-        data.actorRole,
-        data.lost_reason,
-        data.lostFeedback
-      );
-
-      if (!result.success) {
-        return NextResponse.json({ error: result.message }, { status: 400 });
-      }
-    }
-
-    const lead = gharsetuStore.leads.find((l) => l && l.id === id);
-    if (!lead) {
+    const existing = await db.lead.findFirst({ where: { id, companyId: ctx.companyId } });
+    if (!existing) {
       return NextResponse.json({ error: `Lead ${id} not found.` }, { status: 404 });
     }
 
-    // Update assignment if specified
-    if (data.assignedAgent && data.assignedAgent !== lead.assignedAgent) {
-      gharsetuStore.assignLead(id, data.assignedAgent, data.actorName, data.actorRole);
-    }
+    const data = parsed.data;
+    const nextStage = data.stage || data.status;
 
-    // Update requirement fields if specified
-    if (data.budgetPaise) lead.budgetPaise = data.budgetPaise;
-    if (data.budgetDisplay) lead.budgetDisplay = data.budgetDisplay;
-    if (data.bhk) lead.bhk = data.bhk;
-    if (data.locality) lead.locality = data.locality;
-    if (data.localities) lead.localities = data.localities;
-    if (data.purpose) lead.purpose = data.purpose;
-    if (data.timeline) lead.timeline = data.timeline;
-    if (data.loanNeeded !== undefined) lead.loanNeeded = data.loanNeeded;
-    if (data.notes) lead.notes = data.notes;
-
-    gharsetuStore.emit();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: "Lead updated successfully.",
-        lead,
+    const updated = await db.lead.update({
+      where: { id },
+      data: {
+        ...(nextStage ? { status: nextStage } : {}),
+        ...(data.lost_reason ? { lostReason: data.lost_reason } : {}),
+        ...(data.assignedAgent ? { assignedAgentName: data.assignedAgent } : {}),
+        ...(data.budgetDisplay ? { budgetDisplay: data.budgetDisplay } : {}),
+        ...(data.bhk ? { bhk: data.bhk } : {}),
+        ...(data.locality ? { locality: data.locality } : {}),
+        ...(data.notes !== undefined ? { notes: data.notes } : {}),
       },
-      { status: 200 }
-    );
+    });
+
+    return NextResponse.json({ success: true, lead: updated });
   } catch (error) {
     console.error("PATCH /v1/leads/[id] error:", error);
     return NextResponse.json({ error: "Failed to update lead." }, { status: 500 });

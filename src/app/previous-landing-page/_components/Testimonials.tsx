@@ -13,22 +13,22 @@ export default function Testimonials() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         {[
           {
-            name: "Meera Shah",
-            role: "Shoulder Rehab",
+            name: "Guided Onboarding",
+            role: "Lead Capture & Qualification",
             img: "https://images.unsplash.com/photo-1650381473833-3e2c74a40fbf?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-            quote: "After my shoulder injury I could barely lift my arm. The team here got me back to full strength in weeks.",
+            quote: "Automate follow-ups, centralize inquiries across portals, and keep every customer interaction organized.",
           },
           {
-            name: "Ravi Kumar",
-            role: "Knee Mobilization",
+            name: "Scheduling & Visits",
+            role: "Automated Calendar Sync",
             img: "https://images.unsplash.com/photo-1560071072-02101fd1ed12?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-            quote: "The online sessions made it so easy to keep up my exercises. My knee has never felt better.",
+            quote: "Eliminate scheduling overlaps with smart itinerary planning and automatic WhatsApp reminders.",
           },
           {
-            name: "Arjun Singh",
-            role: "ACL Post-op Rehab",
+            name: "Real-Time Reporting",
+            role: "Pipeline & Revenue Visibility",
             img: "https://images.unsplash.com/photo-1742436707321-33fed05590bb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-            quote: "A caring, professional team that treated me like family throughout my ACL recovery.",
+            quote: "Track active conversions, team SLA adherence, and payout status from a single unified dashboard.",
           },
         ].map(({ name, role, img, quote }) => (
           <Card key={name} className="p-6">

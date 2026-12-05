@@ -25,11 +25,11 @@ export default function Navbar() {
   }, []);
 
   const navLinks = [
-    { name: "Home", href: `/c/${companySlug}/home` },
-    { name: "Properties", href: `/c/${companySlug}/home#properties` },
-    { name: "Areas", href: `/c/${companySlug}/home#areas` },
-    { name: "About", href: `/c/${companySlug}/home#about` },
-    { name: "Contact", href: `/c/${companySlug}/home#contact` },
+    { name: "Home", href: `/home` },
+    { name: "Properties", href: `/home#properties` },
+    { name: "Areas", href: `/home#areas` },
+    { name: "About", href: `/home#about` },
+    { name: "Contact", href: `/home#contact` },
   ];
 
   return (
@@ -45,7 +45,7 @@ export default function Navbar() {
           {/* Brand Logo & Name */}
           <div className="flex items-center gap-3">
             <Link
-              href={`/c/${companySlug}/home`}
+              href={`/home`}
               className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg"
               aria-label="Gharsetu Realty Home"
             >
@@ -72,7 +72,7 @@ export default function Navbar() {
           {/* Desktop Navigation Links */}
           <nav aria-label="Main Navigation" className="hidden md:flex items-center gap-7">
             {navLinks.map((link) => {
-              const isHomeActive = pathname === `/c/${companySlug}/home` && link.name === "Home";
+              const isHomeActive = pathname === `/home` && link.name === "Home";
               return (
                 <Link
                   key={link.name}
@@ -113,7 +113,7 @@ export default function Navbar() {
 
             {/* Agent CRM Portal Secondary Link */}
             <Link
-              href={`/c/${companySlug}/dashboard`}
+              href={`/dashboard`}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B6B65] hover:text-[#0F766E] border border-[#E3E7E4] hover:border-[#0F766E] px-3 py-1.5 rounded-lg transition-all"
             >
               <span>Agent CRM Portal</span>
@@ -170,7 +170,7 @@ export default function Navbar() {
               <span>Chat on WhatsApp</span>
             </Button>
             <Link
-              href={`/c/${companySlug}/dashboard`}
+              href={`/dashboard`}
               onClick={() => setMobileOpen(false)}
               className="w-full inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#5B6B65] hover:text-[#0F766E] py-2 border border-[#E3E7E4] rounded-lg"
             >

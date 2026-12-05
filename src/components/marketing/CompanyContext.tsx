@@ -58,7 +58,7 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
         let targetHref = href
 
-        // Client-facing landing pages need to be routed under /c/[company]/home
+        // Client-facing landing pages need to be routed under /home
         const clientFacingPages = [
             "/sessions",
             "/blogs",
@@ -74,7 +74,7 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
         ) || targetHref === "/" || targetHref === "/home"
 
         if (isClientFacing) {
-            const prefix = `/c/${company.slug}/home`
+            const prefix = `/home`
             if (!targetHref.startsWith(prefix)) {
                 if (targetHref === "/" || targetHref === "/home") {
                     targetHref = prefix

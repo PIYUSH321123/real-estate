@@ -1,31 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gharsetuStore } from "@/lib/mock/store";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
 export async function GET(request: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(request.url);
     const unreadOnly = searchParams.get("unread") === "true";
-    const userName = searchParams.get("userName") || "Sameer Khan";
 
-    let notifications = [...gharsetuStore.notifications];
+    const rows = await db.notification.findMany({
+      where: {
+        companyId: ctx.companyId,
+        ...(unreadOnly ? { isRead: false } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
 
-    if (userName && userName !== "all") {
-      notifications = notifications.filter(
-        (n) => !n.userName || n.userName.toLowerCase() === userName.toLowerCase()
-      );
-    }
-
-    if (unreadOnly) {
-      notifications = notifications.filter((n) => !n.isRead);
-    }
-
-    const unreadCount = gharsetuStore.notifications.filter(
-      (n) => !n.isRead && (!n.userName || n.userName.toLowerCase() === userName.toLowerCase())
-    ).length;
+    const unreadCount = rows.filter((n) => !n.isRead).length;
 
     return NextResponse.json({
       success: true,
-      data: notifications,
+      data: rows.map((n) => ({
+        id: n.id,
+        userId: n.userId || undefined,
+        userName: n.userName || undefined,
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        linkUrl: n.linkUrl || undefined,
+        isRead: n.isRead,
+        severity: n.severity,
+        isUrgent: n.isUrgent,
+        createdAt: n.createdAt.toISOString(),
+      })),
       unreadCount,
     });
   } catch (error) {
@@ -39,27 +51,38 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const body = await request.json();
-    const { id, markAllRead, userName } = body;
+    const { id, markAllRead } = body;
 
     if (markAllRead) {
-      gharsetuStore.markAllNotificationsRead(userName);
+      await db.notification.updateMany({
+        where: { companyId: ctx.companyId, isRead: false },
+        data: { isRead: true },
+      });
       return NextResponse.json({ success: true, message: "All notifications marked as read" });
     }
 
     if (id) {
-      gharsetuStore.markNotificationRead(id);
+      await db.notification.updateMany({
+        where: { id: String(id), companyId: ctx.companyId },
+        data: { isRead: true },
+      });
       return NextResponse.json({ success: true, message: "Notification marked as read" });
     }
 
     return NextResponse.json(
-      { success: false, error: "Missing notification id or markAllRead flag" },
+      { success: false, error: "Missing notification id or markAllRead" },
       { status: 400 }
     );
   } catch (error) {
     console.error("Failed to update notification:", error);
     return NextResponse.json(
-      { success: false, error: "Internal server error" },
+      { success: false, error: "Failed to update notification" },
       { status: 500 }
     );
   }

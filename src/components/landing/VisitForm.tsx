@@ -336,7 +336,7 @@ export function VisitForm({
                     <input
                       id="v-name"
                       autoComplete="name"
-                      placeholder="e.g. Rahul Sharma"
+                      placeholder="Your full name"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       required

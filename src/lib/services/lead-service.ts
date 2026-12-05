@@ -1,4 +1,4 @@
-import { gharsetuStore } from "@/lib/mock/store";
+import { gharsetuStore } from "@/lib/store/crm-store";
 import { FollowUpTask, Lead, SiteVisit } from "@/types/real-estate";
 
 export interface WebsiteLeadSubmission {
@@ -86,12 +86,12 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
     (p) => p.id === data.propertyId || p.slug === data.propertyId || p.title === data.propertyTitle
   );
 
-  const propertyId = matchedProp?.id || data.propertyId || "skyline";
-  const propertyTitle = matchedProp?.title || data.propertyTitle || "Skyline Heights";
-  const locality = matchedProp?.locality || data.locality || "Baner";
-  const bhk = matchedProp?.bhk || data.bhk || "3 BHK";
-  const budgetDisplay = matchedProp?.priceDisplay || data.budgetDisplay || "₹1.45 Cr";
-  const preferredDay = data.preferredDay || "This Saturday";
+  const propertyId = matchedProp?.id || data.propertyId || "";
+  const propertyTitle = matchedProp?.title || data.propertyTitle || "General Enquiry";
+  const locality = matchedProp?.locality || data.locality || "";
+  const bhk = matchedProp?.bhk || data.bhk || "";
+  const budgetDisplay = matchedProp?.priceDisplay || data.budgetDisplay || "";
+  const preferredDay = data.preferredDay || new Date().toISOString().split("T")[0];
 
   const typeNote =
     inquiryType === "callback" ? "Requested Callback" : "Free Site Visit Booking";
@@ -131,14 +131,14 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
   const newLead = gharsetuStore.addLead({
     name: cleanName,
     mobile: formattedMobile,
-    email: data.email || `${cleanName.toLowerCase().replace(/\s+/g, ".")}@gmail.com`,
+    email: data.email || undefined,
     bhk,
     budgetDisplay,
     locality,
-    city: "Pune",
+    city: matchedProp?.city || "",
     source: "Website",
-    assignedAgent: "Sameer Khan",
-    assignedAgentId: "agent-sameer",
+    assignedAgent: "Unassigned",
+    assignedAgentId: undefined,
     status: inquiryType === "visit" ? "Site visit scheduled" : "New",
     score: inquiryType === "visit" ? 90 : 80,
     heat: "Hot",
@@ -182,7 +182,7 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
       date: preferredDay,
       time: "11:00 AM",
       status: "Confirmed",
-      agentName: "Sameer Khan",
+      agentName: "Unassigned",
       routeOrder: gharsetuStore.siteVisits.length + 1,
     });
   }
@@ -194,9 +194,9 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
     leadName: cleanName,
     task:
       inquiryType === "visit"
-        ? `Confirm AC cab & visit for ${propertyTitle} (${preferredDay})`
-        : `Call back ${cleanName} regarding ${propertyTitle} (${locality})`,
-    agentName: "Sameer Khan",
+        ? `Confirm visit for ${propertyTitle} (${preferredDay})`
+        : `Call back ${cleanName} regarding ${propertyTitle}${locality ? ` (${locality})` : ""}`,
+    agentName: "Unassigned",
     dueDate: todayIso,
     dueTime: "ASAP",
     status: "Due today",

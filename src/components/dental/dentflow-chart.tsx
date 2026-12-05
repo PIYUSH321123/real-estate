@@ -11,13 +11,34 @@ import {
     Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-    ODONTOGRAM_TEETH,
-    PERIODONTAL_LOWER_LEFT,
-    DENTAL_IMAGING_ITEMS,
-    DENTAL_CHART_PATIENT,
-    OdontogramTooth,
-} from "@/lib/mock/dentflow";
+export interface OdontogramTooth {
+    number: number;
+    status: "healthy" | "caries" | "filled" | "crown" | "root_canal" | "missing" | "planned";
+    badge?: string;
+    name: string;
+    conditionText?: string;
+    finding?: string;
+    surfaces?: {
+        B: boolean;
+        M: boolean;
+        O: boolean;
+        D: boolean;
+        L: boolean;
+    };
+    planned?: { name: string; price: string }[];
+}
+
+const ODONTOGRAM_TEETH: Record<number, OdontogramTooth> = {};
+const PERIODONTAL_LOWER_LEFT: Array<{ tooth: number; pocket: number | null; bleeding: boolean; mobility: number | null; alert?: boolean }> = [];
+const DENTAL_IMAGING_ITEMS: Array<{ id: string; title: string; date: string; hasAnnotation: boolean }> = [];
+const DENTAL_CHART_PATIENT = {
+    name: "Client",
+    fdiNote: "No chart recorded yet",
+    doctor: "Clinician",
+    doctorRole: "Staff",
+    doctorInitials: "CL",
+    branch: "Main Branch",
+};
 import { toast } from "sonner";
 
 interface DentflowChartProps {

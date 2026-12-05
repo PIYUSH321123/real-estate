@@ -1,86 +1,72 @@
-import { NextRequest, NextResponse } from "next/server"
-import { gharsetuStore } from "@/lib/mock/store"
+import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
-    const leads = gharsetuStore.leads
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
 
-    // Compute attribution counts from live leads
-    const sources = [
-      {
-        id: "meta-ads",
-        name: "Meta Ads (Facebook & Instagram)",
-        category: "Digital Ads",
-        leadsCount: leads.filter((l) => l.source === "Facebook Ad" || l.source === "Instagram").length || 68,
-        spend: 32000,
-        cpl: 470,
-        status: "Live Webhook",
-        webhookEndpoint: "https://crm.gharsetu.in/api/leads/webhook?src=meta",
-      },
-      {
-        id: "google-search",
-        name: "Google Search Ads & PPC",
-        category: "Digital Ads",
-        leadsCount: leads.filter((l) => l.source === "Google Ads").length || 42,
-        spend: 28000,
-        cpl: 660,
-        status: "Connected",
-        webhookEndpoint: "https://crm.gharsetu.in/api/leads/webhook?src=google",
-      },
-      {
-        id: "99acres",
-        name: "99acres Developer Listing",
-        category: "Property Portals",
-        leadsCount: leads.filter((l) => l.source === "99acres").length || 38,
-        spend: 18000,
-        cpl: 473,
-        status: "API Polling",
-        webhookEndpoint: "https://crm.gharsetu.in/api/leads/webhook?src=99acres",
-      },
-      {
-        id: "magicbricks",
-        name: "MagicBricks Verified Lead Sync",
-        category: "Property Portals",
-        leadsCount: leads.filter((l) => l.source === "MagicBricks").length || 35,
-        spend: 16500,
-        cpl: 471,
-        status: "Live Webhook",
-        webhookEndpoint: "https://crm.gharsetu.in/api/leads/webhook?src=magicbricks",
-      },
-      {
-        id: "whatsapp-click",
-        name: "WhatsApp Click-to-Chat & Bot",
-        category: "Social & Direct",
-        leadsCount: leads.filter((l) => l.source === "WhatsApp").length || 29,
-        spend: 4500,
-        cpl: 155,
-        status: "Connected",
-        webhookEndpoint: "https://crm.gharsetu.in/api/whatsapp/webhook",
-      },
-      {
-        id: "hoarding-qr",
-        name: "Hoarding QR Codes (Baner & Hinjewadi)",
-        category: "Offline & QR",
-        leadsCount: 24,
-        spend: 12000,
-        cpl: 500,
-        status: "Active QR",
-        webhookEndpoint: "https://crm.gharsetu.in/r/hoarding-baner",
-      },
-      {
-        id: "referrals",
-        name: "Buyer & Society Referral Network",
-        category: "Referral Network",
-        leadsCount: leads.filter((l) => l.source === "Referral").length || 18,
-        spend: 0,
-        cpl: 0,
-        status: "Connected",
-        webhookEndpoint: "https://gharsetu.in/r/client-referrals",
-      },
-    ]
+    const [leads, campaigns, routes] = await Promise.all([
+      db.lead.findMany({ where: { companyId: ctx.companyId }, select: { source: true, campaignId: true } }),
+      db.campaign.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" } }),
+      db.numberRoute.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" } }),
+    ]);
 
-    const totalLeads = sources.reduce((sum, s) => sum + s.leadsCount, 0)
-    const totalSpend = sources.reduce((sum, s) => sum + s.spend, 0)
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+
+    const countsBySource = new Map<string, number>();
+    for (const l of leads) {
+      const key = l.source || "Website";
+      countsBySource.set(key, (countsBySource.get(key) || 0) + 1);
+    }
+
+    const sources = routes.map((r) => {
+      const leadCount = countsBySource.get(r.sourceChannel) ?? r.leadsCaptured;
+      const matchingCampaign = campaigns.find(
+        (c) => c.source.toLowerCase() === r.sourceChannel.toLowerCase()
+      );
+      const spend = matchingCampaign?.budget || 0;
+      const cpl = leadCount > 0 && spend > 0 ? Math.round(spend / leadCount) : 0;
+      return {
+        id: r.id,
+        name: r.campaignLabel || r.sourceChannel,
+        sourceChannel: r.sourceChannel,
+        category: r.seriesType,
+        virtualNumber: r.virtualNumber,
+        leadsCount: leadCount,
+        spend,
+        cpl,
+        status: r.isActive ? "Active" : "Paused",
+        webhookEndpoint: `${appUrl}/api/leads`,
+      };
+    });
+
+    // Include any unrouted lead sources seen in live leads
+    for (const [srcName, count] of countsBySource.entries()) {
+      const alreadyListed = sources.some(
+        (s) => s.sourceChannel.toLowerCase() === srcName.toLowerCase() || s.name.toLowerCase() === srcName.toLowerCase()
+      );
+      if (!alreadyListed) {
+        sources.push({
+          id: `src-${srcName.toLowerCase().replace(/[^a-z0-9]/g, "-")}`,
+          name: srcName,
+          sourceChannel: srcName,
+          category: "Inbound Channel",
+          virtualNumber: "",
+          leadsCount: count,
+          spend: 0,
+          cpl: 0,
+          status: "Active",
+          webhookEndpoint: `${appUrl}/api/leads`,
+        });
+      }
+    }
+
+    const totalLeads = leads.length;
+    const totalSpend = sources.reduce((sum, s) => sum + s.spend, 0);
 
     return NextResponse.json({
       success: true,
@@ -88,56 +74,54 @@ export async function GET(req: NextRequest) {
       summary: {
         totalLeads,
         totalSpend,
-        blendedCpl: totalLeads > 0 ? Math.round(totalSpend / totalLeads) : 412,
+        blendedCpl: totalLeads > 0 && totalSpend > 0 ? Math.round(totalSpend / totalLeads) : 0,
         activeChannels: sources.length,
       },
-    })
+    });
   } catch (error) {
+    console.error("Failed to load lead sources:", error);
     return NextResponse.json(
-      { success: false, error: "Failed to fetch lead sources attribution" },
+      { success: false, error: "Failed to load lead sources" },
       { status: 500 }
-    )
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    const { name, category, defaultAgent = "Sameer Khan", defaultProject } = body
-
-    if (!name) {
-      return NextResponse.json(
-        { success: false, error: "Missing source channel name" },
-        { status: 400 }
-      )
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    gharsetuStore.addNotification({
-      userName: defaultAgent,
-      type: "lead",
-      title: "New Lead Source Webhook Configured",
-      message: `${name} (${category || "Digital Ads"}) activated for ${defaultProject || "Pune Projects"}.`,
-      linkUrl: `/c/gharsetu/dashboard/lead-sources`,
-      isRead: false,
-      severity: "info",
-    })
+    const body = await req.json();
+    const { name, sourceChannel, virtualNumber, seriesType = "1600-series", defaultAgent } = body;
 
-    return NextResponse.json({
-      success: true,
-      message: "Lead source channel connected successfully",
-      source: {
-        id: `src-${Date.now()}`,
-        name,
-        category: category || "Digital Ads",
-        status: "Live Webhook",
-        webhookUrl: `https://crm.gharsetu.in/api/leads/webhook?key=ghs_live_${Date.now().toString().slice(-4)}`,
-        createdAt: new Date().toISOString(),
+    if (!name && !sourceChannel) {
+      return NextResponse.json(
+        { success: false, error: "Channel name is required" },
+        { status: 400 }
+      );
+    }
+
+    const route = await db.numberRoute.create({
+      data: {
+        companyId: ctx.companyId,
+        virtualNumber: String(virtualNumber || "N/A"),
+        sourceChannel: String(sourceChannel || name),
+        campaignLabel: String(name || sourceChannel),
+        seriesType: String(seriesType),
+        assignedAgent: defaultAgent ? String(defaultAgent) : ctx.userName,
+        isActive: true,
       },
-    })
+    });
+
+    return NextResponse.json({ success: true, source: route }, { status: 201 });
   } catch (error) {
+    console.error("Failed to create lead source channel:", error);
     return NextResponse.json(
-      { success: false, error: "Failed to connect lead source" },
+      { success: false, error: "Failed to add lead source" },
       { status: 500 }
-    )
+    );
   }
 }

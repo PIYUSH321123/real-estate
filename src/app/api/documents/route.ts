@@ -1,20 +1,28 @@
-import { NextRequest, NextResponse } from "next/server"
-import { gharsetuStore } from "@/lib/mock/store"
-import { DocumentItem } from "@/types/real-estate"
+import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url)
-    const dealName = searchParams.get("dealName")
-    const status = searchParams.get("status")
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
 
-    let docs = gharsetuStore.documents
+    const { searchParams } = new URL(req.url);
+    const dealName = searchParams.get("dealName");
+    const status = searchParams.get("status");
+
+    let docs = await db.documentRecord.findMany({
+      where: { companyId: ctx.companyId },
+      orderBy: { createdAt: "desc" },
+    });
 
     if (dealName) {
-      docs = docs.filter((d) => d.dealName.toLowerCase() === dealName.toLowerCase())
+      docs = docs.filter((d) => d.dealName.toLowerCase() === dealName.toLowerCase());
     }
     if (status) {
-      docs = docs.filter((d) => d.status.toLowerCase() === status.toLowerCase())
+      docs = docs.filter((d) => d.status.toLowerCase() === status.toLowerCase());
     }
 
     return NextResponse.json({
@@ -24,80 +32,97 @@ export async function GET(req: NextRequest) {
       verifiedCount: docs.filter(
         (d) => d.status === "Verified" || d.status === "Received" || d.status === "Signed"
       ).length,
-    })
+    });
   } catch (error) {
+    console.error("Failed to fetch documents:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch document checklists" },
       { status: 500 }
-    )
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    const { dealName, docTitle, requiredFor = "Legal & Registration" } = body
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const { dealName, docTitle, requiredFor = "Legal & Registration", status = "Missing", note = "" } = body;
 
     if (!dealName || !docTitle) {
       return NextResponse.json(
         { success: false, error: "Missing dealName or docTitle" },
         { status: 400 }
-      )
+      );
     }
 
-    const newDoc = gharsetuStore.addDocument({
-      dealName,
-      docTitle,
-      status: "Missing",
-      note: "Dispatched secure mobile upload link via WhatsApp",
-      requiredFor,
-    })
+    const newDoc = await db.documentRecord.create({
+      data: {
+        companyId: ctx.companyId,
+        dealName: String(dealName),
+        docTitle: String(docTitle),
+        status: String(status),
+        note: String(note || "Requested from buyer/seller"),
+        requiredFor: String(requiredFor),
+      },
+    });
 
-    gharsetuStore.addNotification({
-      userName: "Sameer Khan",
-      type: "document",
-      title: "Document Request Dispatched",
-      message: `Generated 1-tap WhatsApp camera upload link for ${docTitle} (${dealName}).`,
-      linkUrl: `/c/gharsetu/dashboard/documents`,
-      isRead: false,
-      severity: "info",
-    })
+    await db.notification.create({
+      data: {
+        companyId: ctx.companyId,
+        userName: ctx.userName,
+        type: "document",
+        title: "Document Request Created",
+        message: `Document checklist item added: ${docTitle} (${dealName}).`,
+        linkUrl: "/documents",
+        severity: "info",
+      },
+    });
 
-    return NextResponse.json({
-      success: true,
-      document: newDoc,
-      uploadUrl: `https://crm.gharsetu.in/u/${newDoc.id}?deal=${encodeURIComponent(dealName)}`,
-    })
+    return NextResponse.json({ success: true, document: newDoc }, { status: 201 });
   } catch (error) {
+    console.error("Failed to create document:", error);
     return NextResponse.json(
       { success: false, error: "Failed to create document request" },
       { status: 500 }
-    )
+    );
   }
 }
 
 export async function PATCH(req: NextRequest) {
   try {
-    const body = await req.json()
-    const { id, status, note } = body
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const body = await req.json();
+    const { id, status, note } = body;
 
     if (!id || !status) {
       return NextResponse.json(
-        { success: false, error: "Missing id or status" },
+        { success: false, error: "Missing document id or status" },
         { status: 400 }
-      )
+      );
     }
 
-    gharsetuStore.updateDocumentStatus(id, status as DocumentItem["status"], note)
+    await db.documentRecord.updateMany({
+      where: { id: String(id), companyId: ctx.companyId },
+      data: {
+        status: String(status),
+        ...(note !== undefined ? { note: String(note) } : {}),
+      },
+    });
 
-    return NextResponse.json({
-      success: true,
-      message: `Document status updated to ${status}`,
-    })
+    return NextResponse.json({ success: true });
   } catch (error) {
+    console.error("Failed to update document:", error);
     return NextResponse.json(
       { success: false, error: "Failed to update document status" },
       { status: 500 }
-    )
+    );
   }
 }

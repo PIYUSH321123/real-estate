@@ -1,3 +1,5 @@
+import { SITE_CONFIG } from "@/config/site-config";
+
 export interface CompanyColors {
   primary: string;
   primaryHover: string;
@@ -22,75 +24,45 @@ export interface CompanyConfig {
   colors: CompanyColors;
 }
 
-export const COMPANIES: Record<string, CompanyConfig> = {
-  gharsetu: {
-    id: "gharsetu",
-    primaryColor: "#0F766E",
-    slug: "gharsetu",
-    name: "Gharsetu Realty",
-    logoText: "Gharsetu Realty",
-    tagline: "Pune's Most Trusted Real Estate Advisory",
-    description:
-      "Exclusive developer inventory in Baner, Wakad, Kharadi, and Hinjewadi with MahaRERA verified titles and 0% buyer brokerage.",
-    phone: "+91 98201 44521",
-    email: "advisory@gharsetu.com",
-    address: "Level 4, Panchshil Business Park, Baner, Pune, MH 411045",
-    colors: {
-      primary: "#0F766E",
-      primaryHover: "#0D655E",
-      bgLight: "#F0FDFA",
-      bgLightHover: "#CCFBF1",
-      gradientStart: "#0F766E",
-      gradientEnd: "#115E59",
-      textAccent: "#0F766E",
-    },
-  },
-  yogaplus: {
-    id: "yogaplus",
-    primaryColor: "#0F766E",
-    slug: "yogaplus",
-    name: "Gharsetu Realty",
-    logoText: "Gharsetu Realty",
-    tagline: "Pune's Most Trusted Real Estate Advisory",
-    description:
-      "Exclusive developer inventory in Baner, Wakad, Kharadi, and Hinjewadi with MahaRERA verified titles and 0% buyer brokerage.",
-    phone: "+91 98201 44521",
-    email: "advisory@gharsetu.com",
-    address: "Level 4, Panchshil Business Park, Baner, Pune, MH 411045",
-    colors: {
-      primary: "#0F766E",
-      primaryHover: "#0D655E",
-      bgLight: "#F0FDFA",
-      bgLightHover: "#CCFBF1",
-      gradientStart: "#0F766E",
-      gradientEnd: "#115E59",
-      textAccent: "#0F766E",
-    },
-  },
+const DEFAULT_COLORS: CompanyColors = {
+  primary: "#0F766E",
+  primaryHover: "#0D655E",
+  bgLight: "#F0FDFA",
+  bgLightHover: "#CCFBF1",
+  gradientStart: "#0F766E",
+  gradientEnd: "#115E59",
+  textAccent: "#0F766E",
 };
 
-export const DEFAULT_COMPANY = COMPANIES.gharsetu;
+// Dynamic companies load from PostgreSQL; no hardcoded demo companies in source code.
+export const COMPANIES: Record<string, CompanyConfig> = {};
+
+const defaultSlug = process.env.NEXT_PUBLIC_DEFAULT_TENANT_SLUG || "workspace";
+
+export const DEFAULT_COMPANY: CompanyConfig = {
+  id: defaultSlug,
+  primaryColor: DEFAULT_COLORS.primary,
+  slug: defaultSlug,
+  name: SITE_CONFIG.brandName,
+  logoText: SITE_CONFIG.brandName,
+  tagline: SITE_CONFIG.tagline,
+  description: "",
+  phone: SITE_CONFIG.primaryPhoneDisplay,
+  email: SITE_CONFIG.email,
+  address: SITE_CONFIG.officeAddress.line1,
+  colors: DEFAULT_COLORS,
+};
 
 export function getCompanyConfig(slug?: string | null): CompanyConfig {
   if (!slug) return DEFAULT_COMPANY;
 
-  const normalizedSlug = slug.toLowerCase();
-
-  // If slug is "dashboard" or other path fragment, return default Gharsetu
-  if (normalizedSlug === "dashboard" || normalizedSlug === "home" || normalizedSlug === "c") {
-    return DEFAULT_COMPANY;
-  }
-
-  // Check direct match
+  const normalizedSlug = slug.toLowerCase().trim();
   if (COMPANIES[normalizedSlug]) {
     return COMPANIES[normalizedSlug];
   }
 
-  // Fallback with Gharsetu branding defaults
   return {
     ...DEFAULT_COMPANY,
     slug: normalizedSlug,
-    name: "Gharsetu Realty",
-    logoText: "Gharsetu Realty",
   };
 }

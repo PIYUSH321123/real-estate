@@ -78,7 +78,7 @@ export function AdminLoginForm() {
                   <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input
                     type="email"
-                    placeholder="admin@physioyoga.com"
+                    placeholder="admin@company.com"
                     autoComplete="email"
                     disabled={isPending}
                     className={`pl-9 bg-background border-input text-foreground h-10 rounded-xl placeholder:text-muted-foreground/60 focus-visible:ring-violet-500/50 focus-visible:border-violet-500/50 transition-all ${fieldState.invalid ? "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40" : ""

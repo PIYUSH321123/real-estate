@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
@@ -30,7 +29,6 @@ export function CompanyLoginForm({
   companyName: string;
   primaryColor: string;
 }) {
-  const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -47,8 +45,7 @@ export function CompanyLoginForm({
         setServerError(result.error);
         return;
       }
-      router.push(`/${companySlug}/dashboard`);
-      router.refresh();
+      window.location.assign(`/dashboard`);
     });
   }
 

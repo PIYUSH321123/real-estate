@@ -1,7 +1,6 @@
 /**
- * Gharsetu Realty - Site Configuration
- * Centralized verifiable credentials, legal claims, and contact data.
- * All MahaRERA numbers and legal claims are stored here for easy verification.
+ * Centralized site & brand configuration sourced from environment variables.
+ * No hard-coded agency brand URLs or demo RERA maps in application source code.
  */
 
 export interface TrustMetric {
@@ -13,6 +12,7 @@ export interface TrustMetric {
 }
 
 export interface SiteConfig {
+  appUrl: string;
   brandName: string;
   legalEntityName: string;
   tagline: string;
@@ -46,74 +46,47 @@ export interface SiteConfig {
   trustMetrics: TrustMetric[];
 }
 
+const brandName = process.env.NEXT_PUBLIC_APP_NAME || "Real Estate CRM";
+const legalEntityName = process.env.NEXT_PUBLIC_LEGAL_ENTITY || brandName;
+const supportPhone = process.env.NEXT_PUBLIC_SUPPORT_PHONE || "";
+const supportWhatsapp = (process.env.NEXT_PUBLIC_WHATSAPP_PHONE || supportPhone).replace(/\D/g, "");
+const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
+const reraNumber = process.env.NEXT_PUBLIC_RERA_ID || "";
+const city = process.env.NEXT_PUBLIC_CITY || "";
+const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+
 export const SITE_CONFIG: SiteConfig = {
-  brandName: "Gharsetu Realty",
-  legalEntityName: "Gharsetu Real Estate Advisory LLP",
-  tagline: "Pune's Most Trusted Real Estate Advisory",
-  city: "Pune",
-  primaryPhone: "+919820144521",
-  primaryPhoneDisplay: "+91 98201 44521",
-  whatsappPhone: "919820144521",
-  whatsappPhoneDisplay: "+91 98201 44521",
-  email: "advisory@gharsetu.com",
+  appUrl,
+  brandName,
+  legalEntityName,
+  tagline: process.env.NEXT_PUBLIC_TAGLINE || "Real Estate Sales & Advisory Platform",
+  city,
+  primaryPhone: supportPhone,
+  primaryPhoneDisplay: process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY || supportPhone,
+  whatsappPhone: supportWhatsapp,
+  whatsappPhoneDisplay: process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY || supportPhone,
+  email: supportEmail,
   officeAddress: {
-    line1: "Level 4, Panchshil Business Park",
-    line2: "Near Balewadi High Street, Baner",
-    locality: "Baner",
-    city: "Pune",
-    state: "Maharashtra",
-    pincode: "411045",
-    googleMapsUrl: "https://maps.google.com/?q=Baner+Pune",
+    line1: process.env.NEXT_PUBLIC_OFFICE_LINE1 || "",
+    line2: process.env.NEXT_PUBLIC_OFFICE_LINE2 || "",
+    locality: process.env.NEXT_PUBLIC_OFFICE_LOCALITY || "",
+    city,
+    state: process.env.NEXT_PUBLIC_OFFICE_STATE || "",
+    pincode: process.env.NEXT_PUBLIC_OFFICE_PINCODE || "",
+    googleMapsUrl: process.env.NEXT_PUBLIC_OFFICE_MAPS_URL || "",
   },
   rera: {
-    number: "A52100029810",
-    authority: "Maharashtra Real Estate Regulatory Authority (MahaRERA)",
-    verificationUrl: "https://maharera.mahaonline.gov.in/",
+    number: reraNumber,
+    authority: process.env.NEXT_PUBLIC_RERA_AUTHORITY || "RERA",
+    verificationUrl: process.env.NEXT_PUBLIC_RERA_URL || "",
     disclaimer:
-      "Gharsetu Realty is a registered real estate agent under MahaRERA Reg. No. A52100029810. Project details, pricing and floor plans displayed are for reference and subject to developer revisions. All agreements comply with MahaRERA guidelines.",
-    propertyIds: {
-      skyline: "P52100024890",
-      green: "P52100031245",
-      orchid: "P52100019876",
-      lake: "P52100041289",
-      metro: "P52100038910",
-      river: "P52100027533",
-    },
+      "Project specifications, availability, and pricing displayed are for reference and subject to developer updates.",
+    propertyIds: {},
   },
   brokerageClaim: {
-    badgeText: "0% Buyer Brokerage",
-    fullText: "Zero Brokerage on Direct Developer Inventory in Pune",
-    disclaimer:
-      "0% brokerage applies to direct new bookings from partnered Tier-1 and Grade-A developers across Pune.",
+    badgeText: process.env.NEXT_PUBLIC_BROKERAGE_BADGE || "Direct Inventory",
+    fullText: process.env.NEXT_PUBLIC_BROKERAGE_CLAIM || "Verified Developer Inventory",
+    disclaimer: "Terms and conditions apply based on project developer agreements.",
   },
-  trustMetrics: [
-    {
-      id: "rera",
-      label: "MahaRERA Verified",
-      value: "A52100029810",
-      description: "100% legal title-clear inventory",
-      iconName: "ShieldCheck",
-    },
-    {
-      id: "brokerage",
-      label: "0% Buyer Brokerage",
-      value: "Zero Fees",
-      description: "Direct developer price guarantee",
-      iconName: "Percent",
-    },
-    {
-      id: "families",
-      label: "Families Assisted",
-      value: "1,200+",
-      description: "Homebuyers moved into their dream homes",
-      iconName: "Users",
-    },
-    {
-      id: "site-visits",
-      label: "Private Site Visits",
-      value: "Free AC Cab",
-      description: "Door-to-door escorted property tours",
-      iconName: "Car",
-    },
-  ],
+  trustMetrics: [],
 };

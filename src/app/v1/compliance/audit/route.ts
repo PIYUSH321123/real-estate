@@ -1,20 +1,34 @@
 import { NextResponse } from "next/server";
-import { gharsetuStore } from "@/lib/mock/store";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
-/**
- * GET /v1/compliance/audit
- * Returns immutable compliance audit trail of all gate decisions (Allowed, Blocked, Deferred).
- */
 export async function GET() {
   try {
-    const logs = gharsetuStore.getComplianceLogs();
-    return NextResponse.json(
-      {
-        total: logs.length,
-        logs,
-      },
-      { status: 200 }
-    );
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const rows = await db.complianceLog.findMany({
+      where: { companyId: ctx.companyId },
+      orderBy: { evaluatedAt: "desc" },
+      take: 100,
+    });
+
+    const logs = rows.map((cl) => ({
+      id: cl.id,
+      contactId: "",
+      contactPhone: cl.phoneE164,
+      contactName: cl.phoneE164,
+      channel: cl.channel,
+      purpose: "service",
+      decision: cl.decision,
+      reason: cl.reason,
+      triggeredBy: cl.ruleTriggered || "system",
+      createdAt: cl.evaluatedAt.toISOString(),
+    }));
+
+    return NextResponse.json({ total: logs.length, logs }, { status: 200 });
   } catch (error) {
     console.error("GET /v1/compliance/audit error:", error);
     return NextResponse.json(

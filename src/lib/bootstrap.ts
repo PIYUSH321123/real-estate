@@ -15,9 +15,16 @@ import {
  * - Graceful error handling during database startup.
  */
 export async function bootstrapSuperAdmin(): Promise<{ success: boolean; message: string }> {
-  const email = process.env.SUPER_ADMIN_EMAIL || "admin@physioyoga.com";
-  const password = process.env.SUPER_ADMIN_PASSWORD || "admin123";
-  const name = process.env.SUPER_ADMIN_NAME || "Super Admin";
+  const email = process.env.SUPER_ADMIN_EMAIL?.trim();
+  const password = process.env.SUPER_ADMIN_PASSWORD?.trim();
+  const name = process.env.SUPER_ADMIN_NAME?.trim() || "Platform Super Admin";
+
+  if (!email || !password) {
+    return {
+      success: true,
+      message: "[Bootstrap] Skipped Super Admin creation (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD not configured).",
+    };
+  }
 
   try {
     // 1. Ensure SUPER_ADMIN role exists and has permissions to access all platform features

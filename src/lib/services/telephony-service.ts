@@ -59,7 +59,7 @@ export class TelephonyService {
   static async initiateClickToCall(params: ClickToCallParams) {
     const formattedLeadPhone = toE164(params.leadPhone);
     const formattedAgentPhone = toE164(params.agentPhone);
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
 
     // TRAI Time Window & DND Compliance Check
     const complianceCheck = ComplianceGateService.evaluate({

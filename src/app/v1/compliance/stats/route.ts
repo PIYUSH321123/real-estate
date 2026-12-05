@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server";
-import { gharsetuStore } from "@/lib/mock/store";
+import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
 
-/**
- * GET /v1/compliance/stats
- * Returns compliance health metrics, spam rate status, and number series routing config.
- */
 export async function GET() {
   try {
-    const stats = gharsetuStore.getComplianceStats();
-    const routes = gharsetuStore.getNumberRoutes();
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
+    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
 
     return NextResponse.json(
       {
-        stats,
-        routes,
+        stats: bootstrap.complianceStats,
+        routes: bootstrap.numberRoutes,
       },
       { status: 200 }
     );

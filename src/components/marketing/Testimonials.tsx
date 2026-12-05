@@ -11,22 +11,22 @@ export default function Testimonials() {
 
   const testimonials = [
     {
-      name: "Meera Shah",
-      role: "Shoulder Rehab",
+      name: "Unified Pipeline",
+      role: "Lead Capture & Scoring",
       img: "https://images.unsplash.com/photo-1650381473833-3e2c74a40fbf?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-      quote: "After my shoulder injury I could barely lift my arm. The team here got me back to full strength in weeks.",
+      quote: "Capture inquiries across web and portals with automated assignment and follow-up tracking.",
     },
     {
-      name: "Ravi Kumar",
-      role: "Knee Mobilization",
+      name: "Scheduled Walkthroughs",
+      role: "Conflict-Free Visits",
       img: "https://images.unsplash.com/photo-1560071072-02101fd1ed12?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-      quote: "The online sessions made it so easy to keep up my exercises. My knee has never felt better.",
+      quote: "Keep clients updated with instant WhatsApp directions and structured feedback notes.",
     },
     {
-      name: "Arjun Singh",
-      role: "ACL Post-op Rehab",
+      name: "Compliance & Reports",
+      role: "Audit-Ready Workspace",
       img: "https://images.unsplash.com/photo-1742436707321-33fed05590bb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=200",
-      quote: "A caring, professional team that treated me like family throughout my ACL recovery.",
+      quote: "Full visibility into lead conversion funnels, payouts, and immutable audit logs.",
     },
   ]
 

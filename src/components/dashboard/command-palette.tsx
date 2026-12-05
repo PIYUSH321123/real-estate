@@ -30,7 +30,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { gharsetuStore } from "@/lib/mock/store"
+import { crmStore as gharsetuStore } from "@/lib/store/crm-store"
 
 interface CommandPaletteProps {
   open: boolean
@@ -85,13 +85,13 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   ).slice(0, 3)
 
   const quickPages = [
-    { title: "Dashboard Overview", url: `/c/${companySlug}/dashboard`, icon: LayoutDashboard },
-    { title: "Leads & Kanban Pipeline", url: `/c/${companySlug}/dashboard/leads`, icon: Users },
-    { title: "Agent Follow-up Tracker", url: `/c/${companySlug}/dashboard/follow-ups`, icon: ListTodo },
-    { title: "Notification Center", url: `/c/${companySlug}/dashboard/notifications`, icon: Bell },
-    { title: "Property Catalog", url: `/c/${companySlug}/dashboard/properties`, icon: Building2 },
-    { title: "Site Visits Route Planner", url: `/c/${companySlug}/dashboard/site-visits`, icon: CalendarCheck },
-    { title: "Loan & EMI Calculator", url: `/c/${companySlug}/dashboard/loan-emi`, icon: BadgePercent },
+    { title: "Dashboard Overview", url: `/dashboard`, icon: LayoutDashboard },
+    { title: "Leads & Kanban Pipeline", url: `/leads`, icon: Users },
+    { title: "Agent Follow-up Tracker", url: `/follow-ups`, icon: ListTodo },
+    { title: "Notification Center", url: `/notifications`, icon: Bell },
+    { title: "Property Catalog", url: `/properties`, icon: Building2 },
+    { title: "Site Visits Route Planner", url: `/site-visits`, icon: CalendarCheck },
+    { title: "Loan & EMI Calculator", url: `/loan-emi`, icon: BadgePercent },
   ].filter((p) => !query || p.title.toLowerCase().includes(query.toLowerCase()))
 
   return (
@@ -128,7 +128,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 {filteredLeads.map((l) => (
                   <div
                     key={l.id}
-                    onClick={() => navigateTo(`/c/${companySlug}/dashboard/leads/${l.id}`)}
+                    onClick={() => navigateTo(`/leads/${l.id}`)}
                     className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#F1F8F6] cursor-pointer transition-colors group"
                   >
                     <div className="flex items-center gap-2.5">
@@ -163,7 +163,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 {filteredProperties.map((p) => (
                   <div
                     key={p.id}
-                    onClick={() => navigateTo(`/c/${companySlug}/dashboard/properties`)}
+                    onClick={() => navigateTo(`/properties`)}
                     className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[#F1F8F6] cursor-pointer transition-colors group"
                   >
                     <div className="flex items-center gap-2.5">

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { gharsetuStore } from "@/lib/mock/store";
+import db from "@/lib/db";
+import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
+import { ComplianceGateService } from "@/lib/services/compliance-gate";
 import { toE164 } from "@/lib/utils/phone-normalize";
 
 const AiCallSchema = z.object({
@@ -14,121 +16,81 @@ const AiCallSchema = z.object({
   overrideIstHour: z.number().int().min(0).max(23).optional(),
 });
 
-/**
- * POST /v1/ai-calls
- * Evaluates TRAI / DPDP compliance gate rules before placing an AI call.
- * Checks:
- * 1. Opt-out status
- * 2. Consent proof with text version v3
- * 3. 09:00 - 21:00 IST time window (returns Deferred if outside)
- * 4. Frequency cap (max 2/day, 6/week; 4h cool-off)
- * 5. DND registry scrub
- * 6. Spam-risk health
- *
- * If allowed, assigns the appropriate number series and creates an outbound call activity.
- * An immutable compliance log record is written for every evaluation.
- */
 export async function POST(req: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const rawBody = await req.json();
     const parsed = AiCallSchema.safeParse(rawBody);
-
     if (!parsed.success) {
       return NextResponse.json(
-        {
-          error: "Validation failed",
-          details: parsed.error.flatten().fieldErrors,
-        },
+        { error: "Validation failed", details: parsed.error.flatten().fieldErrors },
         { status: 400 }
       );
     }
 
     const data = parsed.data;
     const phoneE164 = toE164(data.phone);
+    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
 
-    // Resolve lead and contact metadata
-    let lead = data.leadId ? gharsetuStore.leads.find((l) => l.id === data.leadId) : undefined;
-    if (!lead) {
-      lead = gharsetuStore.leads.find((l) => toE164(l.mobile) === phoneE164);
-    }
+    const lead =
+      (data.leadId ? bootstrap.leads.find((l) => l.id === data.leadId) : undefined) ||
+      bootstrap.leads.find((l) => toE164(l.mobile) === phoneE164);
 
     const contact =
-      lead?.contact ||
-      gharsetuStore.findContactByPhone(phoneE164) ||
-      (data.contactId ? gharsetuStore.contacts.find((c) => c.id === data.contactId) : undefined);
+      bootstrap.contacts.find((c) => toE164(c.phone) === phoneE164) ||
+      (data.contactId ? bootstrap.contacts.find((c) => c.id === data.contactId) : undefined);
 
-    const contactId = contact?.id || lead?.contactId || `anon-${Date.now()}`;
-    const contactName = data.contactName || contact?.name || lead?.name || "Client";
-
-    const evaluation = gharsetuStore.evaluateCompliance({
-      contactId,
-      contactName,
+    const evaluation = ComplianceGateService.evaluate({
+      contactId: contact?.id || lead?.contactId || "",
+      contactName: data.contactName || lead?.name || contact?.name || phoneE164,
       phone: phoneE164,
       leadId: lead?.id,
-      channel: "call",
+      channel: data.channel,
       purpose: data.purpose,
       triggeredBy: data.triggeredBy,
       overrideIstHour: data.overrideIstHour,
+      consents: bootstrap.consents,
+      optOuts: bootstrap.optOuts,
+      recentLogs: bootstrap.complianceLogs,
+      leadPastCalls: [],
     });
 
-    if (evaluation.decision === "Blocked") {
-      return NextResponse.json(
-        {
-          success: false,
-          decision: "Blocked",
-          reason: evaluation.reason,
-          log: evaluation.log,
-          checks: evaluation.checks,
-          numberSeries: evaluation.numberSeries,
-          message: `Outbound AI call blocked by Compliance Gate: ${evaluation.reason}`,
-        },
-        { status: 403 }
-      );
-    }
+    await db.complianceLog.create({
+      data: {
+        companyId: ctx.companyId,
+        phoneE164,
+        channel: data.channel,
+        decision: evaluation.decision,
+        reason: evaluation.reason,
+        ruleTriggered: data.triggeredBy,
+      },
+    });
 
-    if (evaluation.decision === "Deferred") {
-      return NextResponse.json(
-        {
-          success: false,
-          decision: "Deferred",
-          reason: evaluation.reason,
-          log: evaluation.log,
-          checks: evaluation.checks,
-          numberSeries: evaluation.numberSeries,
-          message: "Outbound call deferred: outside permitted 09:00–21:00 IST calling window. Queued for next active window.",
+    if (evaluation.decision === "Allowed" && lead) {
+      await db.leadActivity.create({
+        data: {
+          leadId: lead.id,
+          type: "call",
+          title: `AI Voice Call Initiated (${evaluation.numberSeries || "1600"})`,
+          description: evaluation.reason,
+          operator: data.triggeredBy,
         },
-        { status: 422 }
-      );
-    }
-
-    // Call Allowed: simulate outbound call dispatch & log activity
-    if (lead) {
-      gharsetuStore.addActivity({
-        leadId: lead.id,
-        type: "call",
-        title: `AI Call via ${evaluation.numberSeries}`,
-        description: `Compliance gate passed. Connected via ${evaluation.numberSeries}. TRAI consent v3 verified.`,
-        createdByName: data.triggeredBy,
       });
     }
 
-    return NextResponse.json(
-      {
-        success: true,
-        decision: "Allowed",
-        reason: evaluation.reason,
-        numberSeries: evaluation.numberSeries,
-        log: evaluation.log,
-        checks: evaluation.checks,
-        message: "Compliance gate cleared. Call dispatched successfully.",
-      },
-      { status: 200 }
-    );
+    return NextResponse.json({
+      success: evaluation.decision === "Allowed",
+      decision: evaluation.decision,
+      reason: evaluation.reason,
+      numberSeries: evaluation.numberSeries,
+      checks: evaluation.checks,
+    });
   } catch (error) {
     console.error("POST /v1/ai-calls error:", error);
-    return NextResponse.json(
-      { error: "Internal server error during compliance gate evaluation." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to evaluate AI call." }, { status: 500 });
   }
 }

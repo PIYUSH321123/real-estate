@@ -17,7 +17,7 @@ export default function Footer() {
           {/* Brand & RERA Credentials */}
           <div className="space-y-4">
             <Link
-              href={`/c/${companySlug}/home`}
+              href={`/home`}
               className="flex items-center gap-2.5 text-white tracking-tight"
             >
               <div className="size-9 rounded-lg bg-[#0F766E] text-white flex items-center justify-center font-bold">
@@ -56,27 +56,27 @@ export default function Footer() {
             </h4>
             <ul className="space-y-2.5 text-xs">
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Baner & Balewadi (₹9,500/sqft avg)
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Wakad & Tathawade (₹7,800/sqft avg)
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Kharadi & Viman Nagar (₹9,200/sqft avg)
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Hinjewadi IT Phase 1-3 (₹6,800/sqft avg)
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Bavdhan & Kothrud (₹8,900/sqft avg)
                 </Link>
               </li>
@@ -90,32 +90,32 @@ export default function Footer() {
             </h4>
             <ul className="space-y-2.5 text-xs">
               <li>
-                <Link href={`/c/${companySlug}/home#properties`} className="hover:text-white transition-colors">
+                <Link href={`/home#properties`} className="hover:text-white transition-colors">
                   Featured Property Portfolio
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#how-it-works`} className="hover:text-white transition-colors">
+                <Link href={`/home#how-it-works`} className="hover:text-white transition-colors">
                   How 0% Brokerage Works
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#testimonials`} className="hover:text-white transition-colors">
+                <Link href={`/home#testimonials`} className="hover:text-white transition-colors">
                   Client Reviews & Stories
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home#faq`} className="hover:text-white transition-colors">
+                <Link href={`/home#faq`} className="hover:text-white transition-colors">
                   Home Buyer FAQs
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/home/blogs`} className="hover:text-white transition-colors">
+                <Link href={`/home/blogs`} className="hover:text-white transition-colors">
                   Pune Real Estate Market Insights
                 </Link>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/dashboard`} className="hover:text-white transition-colors flex items-center gap-1">
+                <Link href={`/dashboard`} className="hover:text-white transition-colors flex items-center gap-1">
                   <span>Agent CRM Portal</span>
                   <ArrowRight className="size-3" />
                 </Link>
@@ -163,15 +163,15 @@ export default function Footer() {
               © {new Date().getFullYear()} {SITE_CONFIG.legalEntityName}. All rights reserved.
             </span>
             <div className="flex items-center gap-4 text-[11px]">
-              <Link href={`/c/${companySlug}/home`} className="hover:text-white transition-colors">
+              <Link href={`/home`} className="hover:text-white transition-colors">
                 Privacy Policy
               </Link>
               <span>·</span>
-              <Link href={`/c/${companySlug}/home`} className="hover:text-white transition-colors">
+              <Link href={`/home`} className="hover:text-white transition-colors">
                 Terms of Service
               </Link>
               <span>·</span>
-              <Link href={`/c/${companySlug}/home`} className="hover:text-white transition-colors">
+              <Link href={`/home`} className="hover:text-white transition-colors">
                 RERA Compliance
               </Link>
             </div>

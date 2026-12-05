@@ -5,39 +5,39 @@ import * as React from "react";
 export function Reviews() {
   const testimonials = [
     {
-      initials: "RS",
-      name: "Rahul & Priya Sharma",
-      project: "Skyline Heights, Baner",
+      initials: "VR",
+      name: "Verified RERA Inventory",
+      project: "Direct Developer Stock",
       quote:
-        "The zero brokerage guarantee was completely real. Sameer arranged our doorstep cab pickup and negotiated directly with the developer on our 3 BHK booking.",
+        "Browse RERA-registered projects with verified carpet area, possession timelines, and transparent pricing directly from developers.",
     },
     {
-      initials: "AD",
-      name: "Amit Deshmukh",
-      project: "Orchid Villas, Kharadi",
+      initials: "GV",
+      name: "Accompanied Site Visits",
+      project: "Scheduled Route Walkthroughs",
       quote:
-        "Having every MahaRERA registration and title document verified before we visited gave our family complete peace of mind throughout the paperwork.",
+        "Schedule coordinated site visits with dedicated property advisors, complete with digital location pins and instant cost sheets.",
     },
     {
-      initials: "SK",
-      name: "Dr. Sneha Kulkarni",
-      project: "Green Acres, Wakad",
+      initials: "HL",
+      name: "Multi-Bank Home Loan Desk",
+      project: "EMI & Eligibility Planning",
       quote:
-        "We had zero time to drive between sites. Gharsetu pre-filtered three matching projects, took us around on a Saturday morning, and helped with EMI quotes.",
+        "Compare interest rates, EMI schedules, and eligibility benchmarks across leading housing finance partners before booking.",
     },
   ];
 
   return (
-    <section className="gh-block" id="reviews" aria-label="Client reviews">
+    <section className="gh-block" id="reviews" aria-label="Platform highlights">
       <div className="gh-head">
         <div>
           <span className="gh-pill-eyebrow">
             <i aria-hidden="true" />
-            Client reviews
+            Buyer experience
           </span>
-          <h2>What Pune families say</h2>
+          <h2>End-to-end guided buying</h2>
         </div>
-        <p>Verified Pune homebuyers on their site visits and zero-brokerage booking experience.</p>
+        <p>Verified listings, scheduled site visits, and transparent home-buying support from first inquiry to registration.</p>
       </div>
 
       <div className="gh-reviews">

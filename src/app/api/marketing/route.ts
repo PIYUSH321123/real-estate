@@ -1,22 +1,48 @@
-import { NextRequest, NextResponse } from "next/server"
-import { mockCampaigns } from "@/app/(app)/c/[company]/dashboard/marketing/campaign/data"
-import { gharsetuStore } from "@/lib/mock/store"
+import { NextRequest, NextResponse } from "next/server";
+import db from "@/lib/db";
+import { getCrmSessionContext } from "@/lib/crm-db";
 
 export async function GET(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url)
-    const status = searchParams.get("status")
-
-    let campaigns = mockCampaigns
-
-    if (status) {
-      campaigns = campaigns.filter((c) => c.status.toLowerCase() === status.toLowerCase())
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    const totalBudget = campaigns.reduce((sum, c) => sum + c.budget, 0)
-    const totalLeads = campaigns.reduce((sum, c) => sum + c.leads, 0)
-    const totalConverted = campaigns.reduce((sum, c) => sum + c.converted, 0)
-    const totalRevenue = campaigns.reduce((sum, c) => sum + c.revenue, 0)
+    const { searchParams } = new URL(req.url);
+    const status = searchParams.get("status");
+
+    let rows = await db.campaign.findMany({
+      where: { companyId: ctx.companyId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (status) {
+      rows = rows.filter((c) => c.status.toLowerCase() === status.toLowerCase());
+    }
+
+    const campaigns = rows.map((c) => ({
+      id: c.id,
+      campaign_name: c.campaignName,
+      source: c.source,
+      budget: c.budget,
+      leads: c.leadsCount,
+      converted: c.convertedCount,
+      revenue: c.revenue,
+      status: c.status,
+      start_date: c.startDate.toISOString().split("T")[0],
+      end_date: c.endDate?.toISOString().split("T")[0] || null,
+      target_condition: c.targetCondition || "",
+      landing_page_url: c.landingPageUrl || "",
+      branch_id: c.branchId,
+      created_by: c.createdByUserId || "",
+      created_at: c.createdAt.toISOString(),
+    }));
+
+    const totalBudget = campaigns.reduce((sum, c) => sum + c.budget, 0);
+    const totalLeads = campaigns.reduce((sum, c) => sum + c.leads, 0);
+    const totalConverted = campaigns.reduce((sum, c) => sum + c.converted, 0);
+    const totalRevenue = campaigns.reduce((sum, c) => sum + c.revenue, 0);
 
     return NextResponse.json({
       success: true,
@@ -29,71 +55,60 @@ export async function GET(req: NextRequest) {
         conversionRate: totalLeads > 0 ? ((totalConverted / totalLeads) * 100).toFixed(1) : "0.0",
         roiPercentage: totalBudget > 0 ? Math.round(((totalRevenue - totalBudget) / totalBudget) * 100) : 0,
       },
-    })
+    });
   } catch (error) {
+    console.error("Failed to fetch campaigns:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch marketing campaigns" },
       { status: 500 }
-    )
+    );
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json()
-    const {
-      campaign_name,
-      source,
-      budget,
-      target_condition,
-      landing_page_url,
-      agentName = "Sameer Khan",
-    } = body
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
 
-    if (!campaign_name || !source || !budget) {
+    const body = await req.json();
+    const { campaign_name, source, budget, target_condition, landing_page_url } = body;
+
+    if (!campaign_name || !source || budget === undefined) {
       return NextResponse.json(
         { success: false, error: "Missing required campaign parameters" },
         { status: 400 }
-      )
+      );
     }
 
-    const newCampaign = {
-      id: `camp-${Date.now()}`,
-      campaign_name,
-      source,
-      budget: Number(budget),
-      leads: 0,
-      converted: 0,
-      revenue: 0,
-      status: "Active" as const,
-      start_date: new Date().toISOString().split("T")[0],
-      end_date: null,
-      target_condition,
-      landing_page_url,
-      branch_id: "br-1",
-      created_by: "usr-1",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
+    const branch = await db.branch.findFirst({
+      where: { companyId: ctx.companyId },
+      select: { id: true },
+    });
 
-    gharsetuStore.addNotification({
-      userName: agentName,
-      type: "match",
-      title: "Marketing Campaign Launched",
-      message: `${campaign_name} is now live on ${source} with a budget of ₹${Number(budget).toLocaleString("en-IN")}.`,
-      linkUrl: `/c/gharsetu/dashboard/marketing/campaign`,
-      isRead: false,
-      severity: "info",
-    })
+    const created = await db.campaign.create({
+      data: {
+        companyId: ctx.companyId,
+        campaignName: String(campaign_name),
+        source: String(source),
+        budget: Number(budget),
+        status: "Active",
+        startDate: new Date(),
+        targetCondition: target_condition ? String(target_condition) : null,
+        landingPageUrl: landing_page_url ? String(landing_page_url) : null,
+        branchId: branch?.id || ctx.companyId,
+        assignedStaffId: ctx.userId,
+        createdByUserId: ctx.userId,
+      },
+    });
 
-    return NextResponse.json({
-      success: true,
-      campaign: newCampaign,
-    })
+    return NextResponse.json({ success: true, campaign: created }, { status: 201 });
   } catch (error) {
+    console.error("Failed to create campaign:", error);
     return NextResponse.json(
-      { success: false, error: "Failed to launch campaign" },
+      { success: false, error: "Failed to create campaign" },
       { status: 500 }
-    )
+    );
   }
 }

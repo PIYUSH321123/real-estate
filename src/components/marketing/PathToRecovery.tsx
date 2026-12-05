@@ -48,7 +48,7 @@ export default function PathToRecovery() {
           </div>
 
           <Button className="mt-2 w-fit rounded-full bg-brand-primary px-6 text-white hover:bg-brand-primary-hover shadow-lg shadow-brand-primary/20 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer" asChild>
-            <Link href={`/c/${company.slug}/home/onboarding`}>
+            <Link href={`/home/onboarding`}>
               <ArrowRight className="size-4" /> Start Your Journey
             </Link>
           </Button>

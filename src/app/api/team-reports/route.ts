@@ -1,120 +1,219 @@
-import { NextResponse } from "next/server"
-import { gharsetuStore } from "@/lib/mock/store"
+import { NextResponse } from "next/server";
+import db from "@/lib/db";
+import { formatRupeeShort, getCrmSessionContext } from "@/lib/crm-db";
 
 export async function GET() {
-  const leads = gharsetuStore.leads
-  const siteVisits = gharsetuStore.siteVisits
-  const deals = gharsetuStore.deals
+  try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
 
-  const totalLeads = leads.length
-  const contacted = leads.filter((l) => l.status !== "New").length
-  const visits = siteVisits.length
-  const negotiations = leads.filter((l) => l.status === "Negotiation" || l.status === "Booking" || l.status === "Won").length
-  const closed = deals.filter((d) => d.status === "Received" || d.status === "Invoice sent").length
+    const [company, users, leads, siteVisits, deals, followUps, campaigns] =
+      await Promise.all([
+        db.company.findUnique({
+          where: { id: ctx.companyId },
+          select: { name: true, reraId: true },
+        }),
+        db.user.findMany({
+          where: { companyId: ctx.companyId },
+          select: { id: true, name: true, role: true },
+        }),
+        db.lead.findMany({ where: { companyId: ctx.companyId } }),
+        db.siteVisit.findMany({ where: { companyId: ctx.companyId } }),
+        db.deal.findMany({ where: { companyId: ctx.companyId } }),
+        db.followUpTask.findMany({ where: { companyId: ctx.companyId } }),
+        db.campaign.findMany({ where: { companyId: ctx.companyId } }),
+      ]);
 
-  const funnel = [
-    { label: "Leads Captured", count: totalLeads, pct: 100 },
-    { label: "Contacted (<15m SLA)", count: contacted, pct: Math.round((contacted / (totalLeads || 1)) * 100) },
-    { label: "Site Visits Scheduled", count: visits, pct: Math.round((visits / (totalLeads || 1)) * 100) },
-    { label: "In Negotiation / Booking", count: negotiations, pct: Math.round((negotiations / (totalLeads || 1)) * 100) },
-    { label: "Deals Closed & Won", count: closed, pct: Math.round((closed / (totalLeads || 1)) * 100) },
-  ]
+    const totalLeads = leads.length;
+    const contacted = leads.filter((l) => l.status !== "New").length;
+    const visits = siteVisits.length;
+    const negotiations = leads.filter(
+      (l) => l.status === "Negotiation" || l.status === "Booking" || l.status === "Won" || l.status === "Booked / Won"
+    ).length;
+    const closed = deals.filter((d) => d.status === "Received" || d.status === "Invoice sent").length;
 
-  const agentLeaderboard = [
-    {
-      name: "Sameer Khan",
-      role: "Senior Property Consultant",
-      rank: 1,
-      activeLeads: leads.filter((l) => l.assignedAgent === "Sameer Khan").length,
-      speedToLead: "4 min",
-      siteVisits: 18,
-      dealsClosed: 5,
-      revenueGenerated: "₹1.45 Cr",
-      slaAdherence: 96,
-    },
-    {
-      name: "Pooja Iyer",
-      role: "Luxury Residences Specialist",
-      rank: 2,
-      activeLeads: leads.filter((l) => l.assignedAgent === "Pooja Iyer").length,
-      speedToLead: "6 min",
-      siteVisits: 14,
-      dealsClosed: 4,
-      revenueGenerated: "₹1.20 Cr",
-      slaAdherence: 93,
-    },
-    {
-      name: "Anita Rao",
-      role: "Principal Broker / Partner",
-      rank: 3,
-      activeLeads: leads.filter((l) => l.assignedAgent === "Anita Rao").length,
-      speedToLead: "8 min",
-      siteVisits: 9,
-      dealsClosed: 3,
-      revenueGenerated: "₹95 L",
-      slaAdherence: 98,
-    },
-    {
-      name: "Rohit Jain",
-      role: "Commercial & Plots Associate",
-      rank: 4,
-      activeLeads: leads.filter((l) => l.assignedAgent === "Rohit Jain").length,
-      speedToLead: "14 min",
-      siteVisits: 8,
-      dealsClosed: 2,
-      revenueGenerated: "₹60 L",
-      slaAdherence: 82,
-    },
-  ]
+    const funnel = [
+      { label: "Leads Captured", count: totalLeads, pct: totalLeads > 0 ? 100 : 0 },
+      {
+        label: "Contacted",
+        count: contacted,
+        pct: totalLeads > 0 ? Math.round((contacted / totalLeads) * 100) : 0,
+      },
+      {
+        label: "Site Visits Scheduled",
+        count: visits,
+        pct: totalLeads > 0 ? Math.round((visits / totalLeads) * 100) : 0,
+      },
+      {
+        label: "In Negotiation / Booking",
+        count: negotiations,
+        pct: totalLeads > 0 ? Math.round((negotiations / totalLeads) * 100) : 0,
+      },
+      {
+        label: "Deals Closed & Won",
+        count: closed,
+        pct: totalLeads > 0 ? Math.round((closed / totalLeads) * 100) : 0,
+      },
+    ];
 
-  const channelsROI = [
-    { source: "Meta Ads (FB/IG)", spend: "₹52,000", leads: 84, cpl: "₹619", visits: 28, deals: 6, revenue: "₹1.80 Cr", roi: "34.6x" },
-    { source: "99acres", spend: "₹38,000", leads: 62, cpl: "₹612", visits: 19, deals: 4, revenue: "₹1.15 Cr", roi: "30.2x" },
-    { source: "MagicBricks", spend: "₹26,000", leads: 41, cpl: "₹634", visits: 12, deals: 3, revenue: "₹85 L", roi: "32.7x" },
-    { source: "Advocate Referrals", spend: "₹15,000", leads: 18, cpl: "₹833", visits: 11, deals: 4, revenue: "₹1.40 Cr", roi: "93.3x" },
-  ]
+    const agentLeaderboard = users
+      .map((u) => {
+        const activeLeads = leads.filter(
+          (l) =>
+            (l.assignedTherapistId === u.id ||
+              (l.assignedAgentName || "").toLowerCase() === u.name.toLowerCase()) &&
+            l.status !== "Lost" &&
+            l.status !== "Won" &&
+            l.status !== "Booked / Won"
+        ).length;
 
-  return NextResponse.json({
-    success: true,
-    agency: "Gharsetu Realty Advisors LLP",
-    reraRegNo: "A52100018902",
-    funnel,
-    agentLeaderboard,
-    channelsROI,
-    updatedAt: new Date().toISOString(),
-  })
+        const agentVisits = siteVisits.filter(
+          (v) =>
+            v.agentId === u.id ||
+            (v.agentName || "").toLowerCase() === u.name.toLowerCase()
+        ).length;
+
+        const agentDeals = deals.filter(
+          (d) => (d.agentName || "").toLowerCase() === u.name.toLowerCase()
+        );
+        const totalPaise = agentDeals.reduce((sum, d) => sum + Number(d.dealValuePaise || 0), 0);
+
+        const agentTasks = followUps.filter(
+          (t) => (t.agentName || "").toLowerCase() === u.name.toLowerCase()
+        );
+        const completed = agentTasks.filter((t) => t.status === "Completed").length;
+        const overdue = agentTasks.filter((t) => t.status === "Overdue").length;
+        const totalHandled = completed + overdue;
+        const slaAdherence =
+          totalHandled > 0 ? Math.round((completed / totalHandled) * 100) : 0;
+
+        return {
+          id: u.id,
+          name: u.name,
+          role: u.role,
+          activeLeads,
+          speedToLead: activeLeads > 0 ? "Measured" : "—",
+          siteVisits: agentVisits,
+          dealsClosed: agentDeals.length,
+          revenueGenerated: formatRupeeShort(totalPaise, true),
+          slaAdherence,
+          rank: 0,
+        };
+      })
+      .sort((a, b) => b.dealsClosed - a.dealsClosed || b.activeLeads - a.activeLeads)
+      .map((item, idx) => ({ ...item, rank: idx + 1 }));
+
+    const channelsMap = new Map<
+      string,
+      { leads: number; visits: number; deals: number; revenuePaise: number; spend: number }
+    >();
+
+    for (const c of campaigns) {
+      channelsMap.set(c.source || c.campaignName, {
+        leads: c.leadsCount,
+        visits: 0,
+        deals: c.convertedCount,
+        revenuePaise: Math.round((c.revenue || 0) * 100),
+        spend: c.budget || 0,
+      });
+    }
+
+    for (const l of leads) {
+      const key = l.source || "Direct";
+      const cur = channelsMap.get(key) || { leads: 0, visits: 0, deals: 0, revenuePaise: 0, spend: 0 };
+      cur.leads += 1;
+      const leadVisits = siteVisits.filter((v) => v.leadId === l.id).length;
+      const leadDeals = deals.filter((d) => d.leadId === l.id);
+      cur.visits += leadVisits;
+      cur.deals += leadDeals.length;
+      cur.revenuePaise += leadDeals.reduce((s, d) => s + Number(d.dealValuePaise || 0), 0);
+      channelsMap.set(key, cur);
+    }
+
+    const channelsROI = Array.from(channelsMap.entries()).map(([source, stat]) => {
+      const cplNum = stat.leads > 0 && stat.spend > 0 ? Math.round(stat.spend / stat.leads) : 0;
+      const revRupees = stat.revenuePaise / 100;
+      const roi = stat.spend > 0 && revRupees > 0 ? `${(revRupees / stat.spend).toFixed(1)}x` : "0x";
+      return {
+        source,
+        spend: stat.spend > 0 ? `₹${Math.round(stat.spend).toLocaleString("en-IN")}` : "₹0",
+        leads: stat.leads,
+        cpl: cplNum > 0 ? `₹${cplNum.toLocaleString("en-IN")}` : "₹0",
+        visits: stat.visits,
+        deals: stat.deals,
+        revenue: formatRupeeShort(stat.revenuePaise, true),
+        roi,
+      };
+    });
+
+    return NextResponse.json({
+      success: true,
+      agency: company?.name || "",
+      reraRegNo: company?.reraId || "",
+      funnel,
+      agentLeaderboard,
+      channelsROI,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("Failed to fetch team reports:", error);
+    return NextResponse.json({ success: false, error: "Failed to load reports" }, { status: 500 });
+  }
 }
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json()
-    const { sourceAgent, targetAgent, count } = body
-
-    if (!sourceAgent || !targetAgent) {
-      return NextResponse.json({ success: false, error: "Missing sourceAgent or targetAgent" }, { status: 400 })
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    const reassignCount = Number(count) || 5
-    const eligibleLeads = gharsetuStore.leads.filter((l) => l.assignedAgent === sourceAgent).slice(0, reassignCount)
+    const body = await req.json();
+    const { sourceAgent, targetAgent, count } = body;
 
-    eligibleLeads.forEach((l) => {
-      l.assignedAgent = targetAgent
-      gharsetuStore.addActivity({
-        leadId: l.id,
-        type: "stage_change",
-        title: `Lead Reallocated to ${targetAgent}`,
-        description: `Manager lead reallocation from ${sourceAgent} to ${targetAgent} for optimal speed-to-lead.`,
-        createdByName: "Anita Rao",
-      })
-    })
+    if (!sourceAgent || !targetAgent) {
+      return NextResponse.json(
+        { success: false, error: "Missing sourceAgent or targetAgent" },
+        { status: 400 }
+      );
+    }
+
+    const limit = Number(count) || 5;
+    const eligibleLeads = await db.lead.findMany({
+      where: {
+        companyId: ctx.companyId,
+        assignedAgentName: String(sourceAgent),
+      },
+      take: limit,
+    });
+
+    for (const lead of eligibleLeads) {
+      await db.lead.update({
+        where: { id: lead.id },
+        data: { assignedAgentName: String(targetAgent) },
+      });
+      await db.leadActivity.create({
+        data: {
+          leadId: lead.id,
+          type: "stage_change",
+          title: `Lead Reallocated to ${targetAgent}`,
+          description: `Manager lead reallocation from ${sourceAgent} to ${targetAgent}.`,
+          operator: ctx.userName,
+        },
+      });
+    }
 
     return NextResponse.json({
       success: true,
       message: `Reallocated ${eligibleLeads.length} leads from ${sourceAgent} to ${targetAgent}`,
       reallocatedCount: eligibleLeads.length,
-    })
+    });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Unknown error"
-    return NextResponse.json({ success: false, error: message }, { status: 500 })
+    return NextResponse.json(
+      { success: false, error: err instanceof Error ? err.message : "Unknown error" },
+      { status: 500 }
+    );
   }
 }

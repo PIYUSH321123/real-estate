@@ -4,11 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { SITE_CONFIG } from "@/config/site-config";
 
-interface FooterProps {
-  companySlug?: string;
-}
-
-export function Footer({ companySlug = "gharsetu" }: FooterProps) {
+export function Footer() {
   return (
     <footer className="gh-footer-lux" role="contentinfo">
       <div className="gh-wrap">
@@ -33,8 +29,8 @@ export function Footer({ companySlug = "gharsetu" }: FooterProps) {
                 </svg>
               </span>
               <span>
-                <b>GHARSETU</b>
-                <small>REALTY · PUNE</small>
+                <b>{SITE_CONFIG.brandName}</b>
+                <small>{SITE_CONFIG.city || "REALTY"}</small>
               </span>
             </Link>
 
@@ -78,7 +74,7 @@ export function Footer({ companySlug = "gharsetu" }: FooterProps) {
                 <a href="#faq">Questions &amp; FAQs</a>
               </li>
               <li>
-                <Link href={`/c/${companySlug}/login`}>Agent CRM Portal →</Link>
+                <Link href={`/login`}>Agent CRM Portal →</Link>
               </li>
             </ul>
           </div>

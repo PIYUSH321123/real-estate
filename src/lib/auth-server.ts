@@ -2,9 +2,13 @@ import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import * as jose from "jose";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "default-secure-secret-key-at-least-32-characters-long"
-);
+function getJwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) {
+    throw new Error("JWT_SECRET environment variable is required");
+  }
+  return new TextEncoder().encode(secret);
+}
 
 /**
  * Hash a plain text password.
@@ -30,7 +34,7 @@ export async function signJWT(payload: any, expirationTime: string): Promise<str
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(expirationTime)
-    .sign(JWT_SECRET);
+    .sign(getJwtSecret());
 }
 
 /**
@@ -38,7 +42,7 @@ export async function signJWT(payload: any, expirationTime: string): Promise<str
  */
 export async function verifyJWT(token: string): Promise<any | null> {
   try {
-    const { payload } = await jose.jwtVerify(token, JWT_SECRET);
+    const { payload } = await jose.jwtVerify(token, getJwtSecret());
     return payload;
   } catch (error) {
     return null;

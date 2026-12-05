@@ -4,13 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { SITE_CONFIG } from "@/config/site-config";
 
-interface HeaderProps {
-  companySlug?: string;
-}
-
-export function Header({ companySlug = "gharsetu" }: HeaderProps) {
+export function Header() {
   const [scrolled, setScrolled] = React.useState(false);
-  const crmUrl = `/c/${companySlug}/dashboard`;
 
   React.useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 18);
@@ -40,8 +35,8 @@ export function Header({ companySlug = "gharsetu" }: HeaderProps) {
             </svg>
           </span>
           <span>
-            <b>GHARSETU</b>
-            <small>REALTY · PUNE</small>
+            <b>{SITE_CONFIG.brandName}</b>
+            <small>{SITE_CONFIG.city || "REALTY"}</small>
           </span>
         </Link>
 
@@ -76,7 +71,7 @@ export function Header({ companySlug = "gharsetu" }: HeaderProps) {
 
           <Link
             className="gh-crm-link"
-            href={`/c/${companySlug}/login`}
+            href={`/login`}
             aria-label="Open Agent CRM Portal"
           >
             Agent CRM portal →

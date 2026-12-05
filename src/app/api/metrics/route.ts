@@ -1,20 +1,26 @@
 import { NextRequest, NextResponse } from "next/server";
-import { gharsetuStore } from "@/lib/mock/store";
+import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
 import { MetricsService } from "@/lib/services/metrics-service";
-import { GHARSETU_USER } from "@/lib/mock/gharsetu";
 
 export async function GET(req: NextRequest) {
   try {
+    const ctx = await getCrmSessionContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const period = (searchParams.get("period") as "today" | "7d" | "30d") || "7d";
-    const role = (searchParams.get("role") as "agent" | "owner") || "agent";
-    const userName = searchParams.get("userName") || GHARSETU_USER.name;
+    const role = (searchParams.get("role") as "agent" | "owner") || "owner";
+    const userName = searchParams.get("userName") || ctx.userName;
+
+    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
 
     const metrics = MetricsService.computeMetrics(
-      gharsetuStore.leads,
-      gharsetuStore.siteVisits,
-      gharsetuStore.followUps,
-      gharsetuStore.deals,
+      bootstrap.leads,
+      bootstrap.siteVisits,
+      bootstrap.followUps,
+      bootstrap.deals,
       {
         period,
         role,

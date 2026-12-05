@@ -27,23 +27,31 @@ export class MetricsService {
     options: MetricsOptions
   ): DashboardMetrics {
     const isAgent = options.role === "agent" || options.role === "SALES_AGENT";
-    const userName = (options.currentUserName || "Sameer Khan").toLowerCase().trim();
+    const userName = (options.currentUserName || "").toLowerCase().trim();
 
     // 1. Role-scoping filter
-    const scopedLeads = isAgent
+    const scopedLeads = isAgent && userName
       ? leads.filter((l) => (l.assignedAgent || "").toLowerCase().trim() === userName)
+      : isAgent
+      ? []
       : leads;
 
-    const scopedVisits = isAgent
+    const scopedVisits = isAgent && userName
       ? siteVisits.filter((v) => (v.agentName || "").toLowerCase().trim() === userName)
+      : isAgent
+      ? []
       : siteVisits;
 
-    const scopedFollowUps = isAgent
+    const scopedFollowUps = isAgent && userName
       ? followUps.filter((t) => (t.agentName || "").toLowerCase().trim() === userName)
+      : isAgent
+      ? []
       : followUps;
 
-    const scopedDeals = isAgent
+    const scopedDeals = isAgent && userName
       ? deals.filter((d) => (d.agentName || "").toLowerCase().trim() === userName)
+      : isAgent
+      ? []
       : deals;
 
     // 2. Compute Follow-ups KPI & Badges
@@ -52,9 +60,10 @@ export class MetricsService {
     const totalDueOrOverdue = overdueTasks.length + dueTodayTasks.length;
 
     // 3. Compute Site Visits KPI
+    const todayIso = new Date().toISOString().split("T")[0];
     const confirmedVisits = scopedVisits.filter((v) => v.status === "Confirmed");
     const todayVisits = scopedVisits.filter(
-      (v) => v.date.toLowerCase().includes("today") || v.date.toLowerCase().includes("saturday") || v.date.toLowerCase().includes("18 nov")
+      (v) => v.date === todayIso || v.date.toLowerCase().includes("today")
     );
 
     // 4. Compute Pipeline Value & Active Deals
@@ -62,12 +71,16 @@ export class MetricsService {
       (l) => l.status !== "Won" && l.status !== "Lost" && (l.status as string) !== "Closed"
     );
     const pipelineSum = activePipelineLeads.reduce((acc, curr) => {
-      return acc + (curr.budgetMax || curr.budgetMin || 0);
+      const rupeeVal =
+        curr.budgetMax ||
+        curr.budgetMin ||
+        (curr.budgetPaise ? Number(curr.budgetPaise) / 100 : 0);
+      return acc + (Number.isFinite(rupeeVal) ? rupeeVal : 0);
     }, 0);
 
     const pipelineDisplay =
       pipelineSum >= 10000000
-        ? `₹${(pipelineSum / 10000000).toFixed(1)} Cr`
+        ? `₹${(pipelineSum / 10000000).toFixed(2)} Cr`
         : pipelineSum > 0
         ? `₹${Math.round(pipelineSum / 100000)} L`
         : "₹0";
@@ -76,19 +89,25 @@ export class MetricsService {
 
     // 5. Compute Period-scoped New Leads
     let periodLeadCount = scopedLeads.length;
-    let periodChangePct = scopedLeads.length > 0 ? 15 : 0;
+    let periodChangePct = 0;
     if (scopedLeads.length === 0) {
       periodLeadCount = 0;
       periodChangePct = 0;
     } else if (options.period === "today") {
-      periodLeadCount = scopedLeads.filter((l) => {
-        const d = new Date(l.createdAt);
-        const today = new Date();
-        return d.toDateString() === today.toDateString();
-      }).length;
+      const todayStr = new Date().toDateString();
+      const yestStr = new Date(Date.now() - 86400000).toDateString();
+      periodLeadCount = scopedLeads.filter((l) => new Date(l.createdAt).toDateString() === todayStr).length;
+      const yestCount = scopedLeads.filter((l) => new Date(l.createdAt).toDateString() === yestStr).length;
+      periodChangePct = yestCount > 0 ? Math.round(((periodLeadCount - yestCount) / yestCount) * 100) : 0;
     } else if (options.period === "7d") {
       const sevenDaysAgo = Date.now() - 7 * 86400000;
+      const fourteenDaysAgo = Date.now() - 14 * 86400000;
       periodLeadCount = scopedLeads.filter((l) => new Date(l.createdAt).getTime() >= sevenDaysAgo).length;
+      const prev7 = scopedLeads.filter((l) => {
+        const ts = new Date(l.createdAt).getTime();
+        return ts >= fourteenDaysAgo && ts < sevenDaysAgo;
+      }).length;
+      periodChangePct = prev7 > 0 ? Math.round(((periodLeadCount - prev7) / prev7) * 100) : 0;
     }
 
     // 6. Sidebar Badges (One source of truth!)

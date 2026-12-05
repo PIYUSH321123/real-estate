@@ -36,8 +36,7 @@ export interface PatientAuthResult {
 }
 
 /**
- * Authenticates a Super Administrator against the platform users table.
- * Supports offline development fallback if DB is unreachable.
+ * Authenticates a Super Administrator strictly against PostgreSQL platform users.
  */
 export async function authenticateSuperAdmin(input: {
   email: string;
@@ -46,46 +45,10 @@ export async function authenticateSuperAdmin(input: {
   const { email, password } = input;
   const normalizedEmail = email.toLowerCase().trim();
 
-  let platformUser: any = null;
-  let isDbOffline = false;
-
-  try {
-    platformUser = await db.platformUser.findUnique({
-      where: { email: normalizedEmail },
-      include: { role: true },
-    });
-  } catch (dbErr) {
-    console.warn("Database offline during super admin login, using dev fallback:", dbErr);
-    isDbOffline = true;
-  }
-
-  if (isDbOffline) {
-    const isStaticEmail = normalizedEmail === "admin@physioyoga.com";
-    const isStaticPassword = password === "admin123" || password.length >= 8;
-
-    if (!isStaticEmail || !isStaticPassword) {
-      throw new Error("Invalid email or password");
-    }
-
-    const token = await signJWT(
-      {
-        userId: "static-admin-id",
-        email: "admin@physioyoga.com",
-        role: "SUPER_ADMIN",
-      },
-      "4h"
-    );
-
-    return {
-      user: {
-        id: "static-admin-id",
-        name: "Super Admin",
-        email: "admin@physioyoga.com",
-        role: "SUPER_ADMIN",
-      },
-      token,
-    };
-  }
+  const platformUser = await db.platformUser.findUnique({
+    where: { email: normalizedEmail },
+    include: { role: true },
+  });
 
   if (!platformUser) {
     throw new Error("Invalid email or password");
@@ -221,24 +184,9 @@ export async function registerSuperAdmin(input: {
   const { name, email, password } = input;
   const normalizedEmail = email.toLowerCase().trim();
 
-  let isDbOffline = false;
-  let existingUser = null;
-
-  try {
-    existingUser = await db.platformUser.findUnique({
-      where: { email: normalizedEmail },
-    });
-  } catch (dbErr) {
-    console.warn("Database offline during super admin registration:", dbErr);
-    isDbOffline = true;
-  }
-
-  if (isDbOffline) {
-    if (normalizedEmail === "admin@physioyoga.com") {
-      return { success: true, id: "static-admin-id", name, email: normalizedEmail };
-    }
-    throw new Error("Database offline. Registration is disabled for other emails.");
-  }
+  const existingUser = await db.platformUser.findUnique({
+    where: { email: normalizedEmail },
+  });
 
   if (existingUser) {
     throw new Error("A user with this email already exists.");

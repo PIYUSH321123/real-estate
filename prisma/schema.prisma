@@ -8,7 +8,7 @@ datasource db {
 }
 
 model PlatformUser {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   name      String
   email     String   @unique
   password  String
@@ -20,7 +20,7 @@ model PlatformUser {
 }
 
 model PlatformRole {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   name        String
   description String?
   users       PlatformUser[]
@@ -28,7 +28,7 @@ model PlatformRole {
 }
 
 model PlatformPermission {
-  id     String   @id @default(cuid())
+  id     String   @id @default(uuid())
   module String
   action String
   roles  PlatformRolePermission[]
@@ -44,7 +44,7 @@ model PlatformRolePermission {
 }
 
 model SubscriptionPlan {
-  id          String    @id @default(cuid())
+  id          String    @id @default(uuid())
   name        String    @unique
   price       Float
   description String?
@@ -54,7 +54,7 @@ model SubscriptionPlan {
 }
 
 model Company {
-  id                      String            @id @default(cuid())
+  id                      String            @id @default(uuid())
   name                    String            @unique
   slug                    String            @unique
   email                   String?
@@ -81,18 +81,27 @@ model Company {
   branches       Branch[]
 
   // Real Estate PropPilot Relations
-  contacts       Contact[]
-  properties     Property[]
-  siteVisits     SiteVisit[]
-  deals          Deal[]
-  complianceLogs ComplianceLog[]
-  consents       Consent[]
-  optOuts        OptOut[]
-  auditLogs      AuditLog[]
+  contacts         Contact[]
+  properties       Property[]
+  siteVisits       SiteVisit[]
+  deals            Deal[]
+  complianceLogs   ComplianceLog[]
+  consents         Consent[]
+  optOuts          OptOut[]
+  auditLogs        AuditLog[]
+  followUpTasks    FollowUpTask[]
+  notifications    Notification[]
+  coBrokingListings CoBrokingListing[]
+  loanApplications LoanApplication[]
+  documentRecords  DocumentRecord[]
+  referrals        Referral[]
+  callLogs         CallLog[]
+  whatsappMessages WhatsAppMessage[]
+  numberRoutes     NumberRoute[]
 }
 
 model User {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   companyId String
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -100,9 +109,14 @@ model User {
   email     String   @unique
   password  String
   role      UserRole
-  branchId  String?
-  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  address   String?
+  branchId         String?
+  branch           Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  address          String?
+  miniSiteSlug     String?  @unique
+  miniSiteTemplate String?  @default("Clean")
+  miniSiteHeadline String?
+  miniSiteBio      String?
+  phone            String?
 
   assignedCampaigns   Campaign[]  @relation("AssignedStaff")
   createdCampaigns    Campaign[]  @relation("CampaignCreator")
@@ -115,7 +129,7 @@ model User {
 }
 
 model Branch {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   companyId String
   company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name      String
@@ -126,7 +140,7 @@ model Branch {
 }
 
 model Integration {
-  id        String              @id @default(cuid())
+  id        String              @id @default(uuid())
   companyId String
   company   Company             @relation(fields: [companyId], references: [id])
   projectId String?
@@ -149,7 +163,7 @@ enum IntegrationProvider {
 }
 
 model Project {
-  id           String        @id @default(cuid())
+  id           String        @id @default(uuid())
   name         String        @unique
   slug         String        @unique
   companyId    String
@@ -160,7 +174,7 @@ model Project {
 }
 
 model Patient {
-  id                  String   @id @default(cuid())
+  id                  String   @id @default(uuid())
   companyId           String
   company             Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -207,7 +221,7 @@ model Patient {
 }
 
 model Session {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid())
   companyId String
   company   Company  @relation(fields: [companyId], references: [id])
   patientId String
@@ -217,7 +231,7 @@ model Session {
 }
 
 model TreatmentPlan {
-  id        String  @id @default(cuid())
+  id        String  @id @default(uuid())
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
   patientId String
@@ -239,7 +253,7 @@ enum UserRole {
 }
 
 model Campaign {
-  id              String    @id @default(cuid())
+  id              String    @id @default(uuid())
   companyId       String
   company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   
@@ -274,7 +288,7 @@ model Campaign {
 }
 
 model Lead {
-  id                  String         @id @default(cuid())
+  id                  String         @id @default(uuid())
   companyId           String
   company             Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   
@@ -282,9 +296,9 @@ model Lead {
   mobile              String
   phoneE164           String?
   email               String?
-  city                String?        @default("Pune")
-  bhk                 String?        @default("2 BHK")
-  locality            String?        @default("Baner")
+  city                String?
+  bhk                 String?
+  locality            String?
   budgetPaise         BigInt?
   budgetDisplay       String?
   score               Int            @default(0)
@@ -299,7 +313,7 @@ model Lead {
   
   assignedTherapistId String?
   assignedTherapist   User?          @relation("AssignedTherapist", fields: [assignedTherapistId], references: [id], onDelete: SetNull)
-  assignedAgentName   String?        @default("Sameer Khan")
+  assignedAgentName   String?
   
   convertedAt         DateTime?
   patientId           String?
@@ -313,6 +327,10 @@ model Lead {
   activities          LeadActivity[]
   crmActivities       CrmActivity[]
   chatterMessages     ChatterMessage[]
+  followUpTasks       FollowUpTask[]
+  loanApplications    LoanApplication[]
+  callLogs            CallLog[]
+  whatsappMessages    WhatsAppMessage[]
 
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
@@ -321,7 +339,7 @@ model Lead {
 }
 
 model Contact {
-  id          String    @id @default(cuid())
+  id          String    @id @default(uuid())
   companyId   String
   company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name        String
@@ -337,7 +355,7 @@ model Contact {
 }
 
 model Enquiry {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   contactId   String
   contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
   source      String
@@ -346,16 +364,25 @@ model Enquiry {
 }
 
 model Property {
-  id             String      @id @default(cuid())
+  id             String      @id @default(uuid())
   companyId      String
   company        Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  slug           String?     @unique
   title          String
   reraId         String?
   locality       String
+  city           String?
   bhk            String
   pricePaise     BigInt?
   priceDisplay   String
   carpetAreaSqft Int?
+  status         String?     @default("Ready")
+  type           String?     @default("Apartment")
+  builder        String?
+  possessionDate String?
+  imageUrl       String?
+  amenities      String[]
+  description    String?
   tower          String?
   floor          Int?
   unitNumber     String?
@@ -369,7 +396,7 @@ model Property {
 }
 
 model SiteVisit {
-  id             String    @id @default(cuid())
+  id             String    @id @default(uuid())
   companyId      String
   company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   leadId         String
@@ -390,13 +417,18 @@ model SiteVisit {
 }
 
 model Deal {
-  id             String   @id @default(cuid())
+  id             String   @id @default(uuid())
   companyId      String
   company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   leadId         String
   lead           Lead     @relation(fields: [leadId], references: [id])
   dealValuePaise BigInt
   brokeragePaise BigInt
+  propertyTitle  String?
+  locality       String?
+  builder        String?
+  commissionRate Float?   @default(2.0)
+  dueDate        String?
   agentName      String?
   agentSplit     String?
   status         String   @default("RECEIVED")
@@ -405,7 +437,7 @@ model Deal {
 }
 
 model ComplianceLog {
-  id            String   @id @default(cuid())
+  id            String   @id @default(uuid())
   companyId     String
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   phoneE164     String
@@ -417,7 +449,7 @@ model ComplianceLog {
 }
 
 model Consent {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   companyId   String
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   phoneE164   String
@@ -430,7 +462,7 @@ model Consent {
 }
 
 model OptOut {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   companyId   String
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   phoneE164   String
@@ -440,7 +472,7 @@ model OptOut {
 }
 
 model AuditLog {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid())
   companyId  String
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   entityType String
@@ -454,7 +486,7 @@ model AuditLog {
 }
 
 model CrmActivity {
-  id             String    @id @default(cuid())
+  id             String    @id @default(uuid())
   leadId         String
   lead           Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
   type           String
@@ -473,7 +505,7 @@ model CrmActivity {
 }
 
 model ChatterMessage {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid())
   leadId     String
   lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
   type       String
@@ -490,7 +522,7 @@ model ChatterMessage {
 }
 
 model LostReason {
-  id           String   @id @default(cuid())
+  id           String   @id @default(uuid())
   code         String   @unique
   label        String
   description  String?
@@ -500,7 +532,7 @@ model LostReason {
 }
 
 model LeadActivity {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid())
   leadId      String
   lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
   type        String
@@ -511,7 +543,7 @@ model LeadActivity {
 }
 
 model Exercise {
-  id                String                 @id @default(cuid())
+  id                String                 @id @default(uuid())
   companyId         String
   company           Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
   name              String
@@ -530,7 +562,7 @@ model Exercise {
 }
 
 model ExercisePrescription {
-  id         String    @id @default(cuid())
+  id         String    @id @default(uuid())
   patientId  String
   patient    Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
   exerciseId String
@@ -545,7 +577,7 @@ model ExercisePrescription {
 }
 
 model CompanyAccessConfig {
-  id                 String   @id @default(cuid())
+  id                 String   @id @default(uuid())
   companyId          String   @unique
   company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   marketing          Boolean  @default(false)
@@ -556,4 +588,160 @@ model CompanyAccessConfig {
   activityManagement Boolean  @default(false)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+model FollowUpTask {
+  id              String    @id @default(uuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId          String?
+  lead            Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  leadName        String
+  leadMobile      String?
+  leadBhk         String?
+  leadLocality    String?
+  task            String
+  taskType        String    @default("general")
+  agentName       String
+  agentId         String?
+  dueDate         String
+  dueTime         String?
+  status          String    @default("Due today")
+  overdueDays     Int       @default(0)
+  priority        String    @default("Medium")
+  completedAt     DateTime?
+  snoozedUntil    String?
+  snoozeCount     Int       @default(0)
+  autoRuleTrigger String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String?
+  userName  String?
+  type      String   @default("task")
+  title     String
+  message   String
+  linkUrl   String?
+  severity  String   @default("info")
+  isRead    Boolean  @default(false)
+  isUrgent  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CoBrokingListing {
+  id              String   @id @default(uuid())
+  companyId       String
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title           String
+  locality        String
+  sharedByAgent   String
+  type            String   @default("Apartment")
+  priceDisplay    String
+  commissionSplit String   @default("50/50")
+  status          String   @default("Available")
+  agreementStatus String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model LoanApplication {
+  id            String   @id @default(uuid())
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId        String?
+  lead          Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  clientName    String
+  propertyTitle String?
+  bankName      String
+  loanAmount    String
+  interestRate  Float    @default(8.5)
+  tenureYears   Int      @default(20)
+  emiDisplay    String?
+  stage         String   @default("Docs Collected")
+  agentName     String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model DocumentRecord {
+  id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  dealName    String
+  docTitle    String
+  status      String   @default("Draft")
+  note        String   @default("")
+  requiredFor String   @default("KYC / Agreement")
+  fileUrl     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Referral {
+  id           String   @id @default(uuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referrerName String
+  relation     String
+  leadsSent    Int      @default(0)
+  closedDeals  Int      @default(0)
+  rewardAmount String   @default("₹0")
+  rewardStatus String   @default("No reward yet")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model CallLog {
+  id           String   @id @default(uuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId       String?
+  lead         Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  callerNumber String
+  callerName   String?
+  direction    String   @default("Outbound")
+  duration     String   @default("0m 00s")
+  status       String   @default("Answered")
+  autoAction   String   @default("")
+  summary      String?
+  aiAnalyzed   Boolean  @default(false)
+  agentName    String?
+  createdAt    DateTime @default(now())
+}
+
+model WhatsAppMessage {
+  id          String   @id @default(uuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId      String?
+  lead        Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactName String
+  phone       String
+  sender      String   @default("agent")
+  content     String
+  messageType String   @default("text")
+  status      String   @default("sent")
+  createdAt   DateTime @default(now())
+}
+
+model NumberRoute {
+  id             String   @id @default(uuid())
+  companyId      String
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  virtualNumber  String
+  sourceChannel  String
+  campaignLabel  String
+  seriesType     String   @default("140-series")
+  assignedAgent  String?
+  leadsCaptured  Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

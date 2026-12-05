@@ -31,42 +31,10 @@ export async function getSuperAdminDashboardData() {
       })),
     };
   } catch (error) {
-    if ((error as any)?.code === "ECONNREFUSED" || !process.env.DATABASE_URL) {
-      console.info("Database offline: Super Admin Panel is using mock data.");
-    } else {
-      console.warn("Database error for Super Admin Panel:", (error as Error)?.message || error);
-    }
+    console.warn("Database error for Super Admin Panel:", (error as Error)?.message || error);
     return {
       success: false,
-      companies: [
-        {
-          id: "1",
-          name: "Active Life Physio",
-          slug: "yogaplus",
-          status: "Active",
-          staff: 142,
-          patients: "3.2K",
-          accessConfig: { marketing: true, appointments: true, billing: false, patientManagement: true },
-        },
-        {
-          id: "2",
-          name: "Wellness Plus",
-          slug: "wellness",
-          status: "Active",
-          staff: 58,
-          patients: "1.1K",
-          accessConfig: { marketing: true, appointments: false, billing: false, patientManagement: true },
-        },
-        {
-          id: "3",
-          name: "SportsRehab Center",
-          slug: "sportsrehab",
-          status: "Suspended",
-          staff: 12,
-          patients: "340",
-          accessConfig: { marketing: false, appointments: false, billing: false, patientManagement: false },
-        },
-      ],
+      companies: [],
     };
   }
 }
