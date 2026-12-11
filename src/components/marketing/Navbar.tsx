@@ -63,7 +63,7 @@ export default function Navbar() {
                   </span>
                 </div>
                 <span className="text-[11px] text-[#5B6B65] font-medium -mt-0.5">
-                  Pune Real Estate Advisory
+                  {SITE_CONFIG.city} Real Estate Advisory
                 </span>
               </div>
             </Link>
@@ -102,7 +102,12 @@ export default function Navbar() {
             {/* Direct WhatsApp Button */}
             <Button
               onClick={() =>
-                window.open(`https://wa.me/${SITE_CONFIG.whatsappPhone}?text=Hi%20Gharsetu!%20I%20am%20looking%20for%20a%20property%20in%20Pune.`, "_blank")
+                window.open(
+                  `https://wa.me/${SITE_CONFIG.whatsappPhone}?text=${encodeURIComponent(
+                    `Hi ${SITE_CONFIG.brandName}! I am looking for a property in ${SITE_CONFIG.city}.`
+                  )}`,
+                  "_blank"
+                )
               }
               className="bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold h-9 px-3.5 rounded-lg flex items-center gap-1.5 shadow-xs"
               aria-label="Chat on WhatsApp"

@@ -118,13 +118,14 @@ export default function CommissionsPage() {
     return `₹${num.toLocaleString("en-IN")}`
   }
 
-  const handleAddDeal = (e: React.FormEvent) => {
+  const handleAddDeal = async (e: React.FormEvent) => {
     e.preventDefault()
     const clientName = customLeadName || (selectedLeadId ? leads.find((l) => l.id === selectedLeadId)?.name : "") || "Client"
     const propName = propertyTitle || "Closed Unit"
     const rateNum = parseFloat(commissionRate) || 2.0
 
-    store.addDeal({
+    const createdDeal = await store.createDeal({
+      ...(selectedLeadId ? { leadId: selectedLeadId } : {}),
       leadName: clientName,
       propertyTitle: propName,
       locality: locality || "",
@@ -133,89 +134,46 @@ export default function CommissionsPage() {
       commissionRate: rateNum,
       commissionAmount: formatRupee(computedCommissionAmount),
       agentSplit: formatRupee(computedAgentSplitAmount),
-      agentName: agentName || "Unassigned",
+      agentName: agentName || activeAgent.name || "Unassigned",
       status: "Invoice sent",
       date: new Date().toISOString().split("T")[0],
     })
+    if (!createdDeal) return
 
-    fetch("/api/commissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        leadId: selectedLeadId || undefined,
-        leadName: clientName,
-        propertyTitle: propName,
-        locality,
-        builder,
-        dealValue: formatRupee(dealValueNum),
-        commissionRate: rateNum,
-        commissionAmount: formatRupee(computedCommissionAmount),
-        agentSplit: formatRupee(computedAgentSplitAmount),
-        agentName: agentName || activeAgent.name,
-      }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
-
-    // Advance lead to Won if lead selected
     if (selectedLeadId) {
-      store.updateLeadStatus(selectedLeadId, "Won")
-      store.addActivity({
-        leadId: selectedLeadId,
-        type: "stage_change",
-        title: "Deal Closed & Won",
-        description: `Closed deal on ${propName} (${formatRupee(dealValueNum)}). Brokerage of ${formatRupee(computedCommissionAmount)} logged.`,
-        createdByName: agentName,
-      })
+      await store.moveLeadStage(selectedLeadId, "Won", agentName || activeAgent.name)
     }
-
-    store.addNotification({
-      userName: agentName,
-      type: "money",
-      title: "New Deal Closure Recorded",
-      message: `Deal registered for ${clientName} at ${propName}. Commission: ${formatRupee(computedCommissionAmount)}.`,
-      linkUrl: `/commissions`,
-      isRead: false,
-      severity: "info",
-    })
 
     setDialogOpen(false)
     setCustomLeadName("")
     setSelectedLeadId("")
     setSelectedPropId("")
     toast.success("Deal Closure Registered", {
-      description: `Commission invoice of ${formatRupee(computedCommissionAmount)} logged for ${builder}.`,
+      description: `Commission invoice of ${formatRupee(computedCommissionAmount)} logged for ${builder || propName}.`,
     })
   }
 
-  const handleUpdateDealStatus = (dealId: string, newStatus: DealPayoutStatus) => {
-    store.updateDealStatus(dealId, newStatus)
-    toast.success("Payout Status Updated", {
-      description: `Deal status updated to "${newStatus}".`,
-    })
+  const handleUpdateDealStatus = async (dealId: string, newStatus: DealPayoutStatus) => {
+    const res = await store.updateDealStatus(dealId, newStatus)
+    if (res.success) {
+      toast.success("Payout Status Updated", {
+        description: `Deal status updated to "${newStatus}".`,
+      })
+    }
   }
 
   const handleSendReminder = (deal: Deal) => {
-    const builderName = deal.builder
-    const cleanPhone = "9820012345"
+    const builderName = deal.builder || "Accounts Team"
+    const matchedLead = leads.find((l) => l.name.toLowerCase() === deal.leadName.toLowerCase())
+    const cleanPhone = (matchedLead?.mobile || "").replace(/\D/g, "").slice(-10)
     const message = encodeURIComponent(
-      `Hello ${builderName} Accounts Team,\n\nThis is regarding the brokerage payout for deal *${deal.leadName} (${deal.propertyTitle})*:\n• Deal Value: ${deal.dealValue}\n• Brokerage Due (${deal.commissionRate}%): *${deal.commissionAmount}*\n• Status: Overdue / Awaiting Payout\n\nPlease find attached the verified GST Invoice and bank clearance details. Kindly confirm RTGS/NEFT transaction reference.\n\nThank you,\nGharsetu Realty Accounts Desk`
+      `Hello ${builderName},\n\nThis is regarding the brokerage payout for deal *${deal.leadName} (${deal.propertyTitle})*:\n• Deal Value: ${deal.dealValue}\n• Brokerage Due (${deal.commissionRate}%): *${deal.commissionAmount}*\n• Status: ${deal.status}\n\nKindly confirm RTGS/NEFT transaction reference.\n\nThank you`
     )
 
-    window.open(`https://wa.me/91${cleanPhone}?text=${message}`, "_blank", "noopener,noreferrer")
+    window.open(cleanPhone ? `https://wa.me/91${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer")
 
-    store.addNotification({
-      userName: deal.agentName,
-      type: "urgent",
-      title: "Invoice Reminder Dispatched",
-      message: `Dispatched payment nudge to ${builderName} for ${deal.commissionAmount}.`,
-      linkUrl: `/commissions`,
-      isRead: false,
-      severity: "warning",
-    })
-
-    toast.success("Payment Reminder Dispatched", {
-      description: `Dispatched GST invoice and bank payment details to finance team at ${builderName}.`,
+    toast.success("Payment Reminder Ready", {
+      description: `Opened WhatsApp reminder draft for ${builderName}.`,
     })
   }
 
@@ -885,8 +843,7 @@ export default function CommissionsPage() {
               {/* Bank Details */}
               <div className="p-3 bg-[#F6F7F5] rounded-lg border border-[#E3E7E4] text-[11px] text-[#5B6B65] space-y-1">
                 <div className="font-bold text-[#14211C]">Bank Remittance Details:</div>
-                <div>Account Name: Gharsetu Realty Advisors LLP · Bank: HDFC Bank, FC Road Branch</div>
-                <div>A/C No: 50200084729104 · IFSC: HDFC0000039 · Account Type: Current</div>
+                <div>Configure your agency bank remittance details in Settings to appear on invoices.</div>
               </div>
             </div>
 
@@ -900,15 +857,12 @@ export default function CommissionsPage() {
               </Button>
               <div className="flex items-center gap-2">
                 <Button
-                  onClick={() => {
-                    toast.success("Invoice PDF Generated", {
-                      description: `Saved GST Invoice for ${invoiceModalDeal.builder} to downloads.`,
-                    })
-                  }}
-                  className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs h-8 flex items-center gap-1.5"
+                  disabled
+                  title="Coming soon"
+                  className="bg-[#0F766E] text-white text-xs h-8 flex items-center gap-1.5 opacity-60"
                 >
                   <Download className="size-3.5" />
-                  <span>Download PDF</span>
+                  <span>PDF Coming soon</span>
                 </Button>
                 <Button
                   onClick={() => handleSendReminder(invoiceModalDeal)}

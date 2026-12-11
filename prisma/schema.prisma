@@ -88,6 +88,7 @@ model Company {
   complianceLogs   ComplianceLog[]
   consents         Consent[]
   optOuts          OptOut[]
+  dndEntries       DndEntry[]
   auditLogs        AuditLog[]
   followUpTasks    FollowUpTask[]
   notifications    Notification[]
@@ -126,6 +127,9 @@ model User {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, role])
 }
 
 model Branch {
@@ -137,6 +141,8 @@ model Branch {
   users     User[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model Integration {
@@ -151,6 +157,9 @@ model Integration {
   config    Json
   createdAt DateTime            @default(now())
   updatedAt DateTime            @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, provider])
 }
 
 enum IntegrationProvider {
@@ -171,6 +180,8 @@ model Project {
   integrations Integration[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+
+  @@index([companyId])
 }
 
 model Patient {
@@ -218,6 +229,8 @@ model Patient {
   updatedAt           DateTime @updatedAt
 
   @@unique([companyId, mobile])
+  @@index([companyId, status])
+  @@index([companyId, assignedTherapistId])
 }
 
 model Session {
@@ -228,6 +241,9 @@ model Session {
   patient   Patient  @relation(fields: [patientId], references: [id])
   notes     String?
   createdAt DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, createdAt])
 }
 
 model TreatmentPlan {
@@ -238,6 +254,8 @@ model TreatmentPlan {
   patient   Patient @relation(fields: [patientId], references: [id])
   title     String
   price     Float
+
+  @@index([companyId])
 }
 
 enum UserRole {
@@ -285,6 +303,10 @@ model Campaign {
 
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
 }
 
 model Lead {
@@ -294,6 +316,7 @@ model Lead {
   
   name                String
   mobile              String
+  phone               String?
   phoneE164           String?
   email               String?
   city                String?
@@ -314,6 +337,7 @@ model Lead {
   assignedTherapistId String?
   assignedTherapist   User?          @relation("AssignedTherapist", fields: [assignedTherapistId], references: [id], onDelete: SetNull)
   assignedAgentName   String?
+  whatsappOptIn       Boolean?       @default(false)
   
   convertedAt         DateTime?
   patientId           String?
@@ -336,6 +360,10 @@ model Lead {
   updatedAt           DateTime       @updatedAt
 
   @@unique([companyId, mobile])
+  @@unique([companyId, phone])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
+  @@index([companyId, assignedTherapistId])
 }
 
 model Contact {
@@ -352,6 +380,7 @@ model Contact {
   updatedAt   DateTime  @updatedAt
 
   @@unique([companyId, phoneE164])
+  @@index([companyId, updatedAt])
 }
 
 model Enquiry {
@@ -393,6 +422,10 @@ model Property {
   siteVisits     SiteVisit[]
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
 }
 
 model SiteVisit {
@@ -414,6 +447,12 @@ model SiteVisit {
   longitude      Float?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, leadId])
+  @@index([companyId, agentId])
+  @@index([companyId, createdAt])
 }
 
 model Deal {
@@ -434,6 +473,11 @@ model Deal {
   status         String   @default("RECEIVED")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, leadId])
+  @@index([companyId, createdAt])
 }
 
 model ComplianceLog {
@@ -446,6 +490,10 @@ model ComplianceLog {
   reason        String
   ruleTriggered String?
   evaluatedAt   DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, evaluatedAt])
+  @@index([companyId, phoneE164])
 }
 
 model Consent {
@@ -459,6 +507,10 @@ model Consent {
   url         String?
   ip          String?
   capturedAt  DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, phoneE164])
+  @@index([companyId, capturedAt])
 }
 
 model OptOut {
@@ -469,6 +521,25 @@ model OptOut {
   channels    String[]
   reason      String?
   optedOutAt  DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, phoneE164])
+  @@index([companyId, optedOutAt])
+}
+
+model DndEntry {
+  id           String   @id @default(uuid())
+  companyId    String
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  phoneE164    String
+  source       String   @default("internal")
+  reason       String?
+  isActive     Boolean  @default(true)
+  registeredAt DateTime @default(now())
+
+  @@unique([companyId, phoneE164])
+  @@index([phoneE164])
+  @@index([companyId, isActive])
 }
 
 model AuditLog {
@@ -483,6 +554,9 @@ model AuditLog {
   actorRole  String
   changes    Json?
   createdAt  DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, createdAt])
 }
 
 model CrmActivity {
@@ -559,6 +633,8 @@ model Exercise {
   prescriptions     ExercisePrescription[]
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
+
+  @@index([companyId])
 }
 
 model ExercisePrescription {
@@ -615,6 +691,12 @@ model FollowUpTask {
   autoRuleTrigger String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, leadId])
+  @@index([companyId, agentId])
+  @@index([companyId, createdAt])
 }
 
 model Notification {
@@ -632,6 +714,10 @@ model Notification {
   isUrgent  Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, userId, isRead])
+  @@index([companyId, createdAt])
 }
 
 model CoBrokingListing {
@@ -648,6 +734,10 @@ model CoBrokingListing {
   agreementStatus String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
 }
 
 model LoanApplication {
@@ -668,6 +758,10 @@ model LoanApplication {
   notes         String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, leadId])
+  @@index([companyId, createdAt])
 }
 
 model DocumentRecord {
@@ -682,6 +776,10 @@ model DocumentRecord {
   fileUrl     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
 }
 
 model Referral {
@@ -696,6 +794,9 @@ model Referral {
   rewardStatus String   @default("No reward yet")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, createdAt])
 }
 
 model CallLog {
@@ -704,6 +805,7 @@ model CallLog {
   company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   leadId       String?
   lead         Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  callSid      String?  @unique
   callerNumber String
   callerName   String?
   direction    String   @default("Outbound")
@@ -714,6 +816,10 @@ model CallLog {
   aiAnalyzed   Boolean  @default(false)
   agentName    String?
   createdAt    DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, leadId])
+  @@index([companyId, createdAt])
 }
 
 model WhatsAppMessage {
@@ -729,6 +835,10 @@ model WhatsAppMessage {
   messageType String   @default("text")
   status      String   @default("sent")
   createdAt   DateTime @default(now())
+
+  @@index([companyId])
+  @@index([companyId, leadId])
+  @@index([companyId, createdAt])
 }
 
 model NumberRoute {
@@ -744,4 +854,33 @@ model NumberRoute {
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, createdAt])
+}
+
+model Buyer {
+  id         String   @id @default(uuid())
+  name       String
+  phone      String   @unique
+  verifiedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([phone])
+}
+
+model OtpAttempt {
+  id         String    @id @default(uuid())
+  phone      String
+  ipAddress  String    @default("unknown")
+  codeHash   String?
+  provider   String    @default("twilio_verify")
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+  @@index([ipAddress, createdAt])
 }

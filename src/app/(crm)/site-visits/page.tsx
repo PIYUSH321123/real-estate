@@ -125,7 +125,7 @@ export default function SiteVisitsPage() {
       return
     }
 
-    const newVisit = store.addSiteVisit({
+    const createdVisit = await store.createSiteVisit({
       leadId: selectedLeadId !== "custom" ? selectedLeadId : "",
       leadName: clientName,
       leadMobile: clientMobile,
@@ -138,26 +138,7 @@ export default function SiteVisitsPage() {
       agentName: visitAgent || "Unassigned",
       routeOrder: visits.length + 1,
     })
-
-    store.addNotification({
-      userName: visitAgent,
-      type: "site_visit_reminder",
-      title: "New Site Visit Scheduled",
-      message: `${clientName} inspection booked for ${prop?.title} at ${visitTime}. Route auto-optimized.`,
-      linkUrl: `/site-visits`,
-      isRead: false,
-      severity: "info",
-    })
-
-    try {
-      await fetch("/api/site-visits", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newVisit),
-      })
-    } catch {
-      // Offline fallback committed
-    }
+    if (!createdVisit) return
 
     setClientName("")
     setClientMobile("")
@@ -170,21 +151,12 @@ export default function SiteVisitsPage() {
   }
 
   // Geo Check-In Action
-  const handleGeoCheckIn = (visitId: string, leadName: string, propTitle: string) => {
-    store.updateSiteVisit(visitId, {
+  const handleGeoCheckIn = async (visitId: string, leadName: string, propTitle: string) => {
+    const ok = await store.updateSiteVisit(visitId, {
       geoCheckedIn: true,
       status: "Completed",
     })
-
-    store.addNotification({
-      userName: activeAgent.name,
-      type: "site_visit_reminder",
-      title: "Geo Check-In Verified",
-      message: `GPS arrival verified at ${propTitle} for ${leadName}. Visit marked completed.`,
-      linkUrl: `/site-visits`,
-      isRead: false,
-      severity: "info",
-    })
+    if (!ok) return
 
     toast.success("GPS Location Verified", {
       description: `Arrived on-site at ${propTitle} for ${leadName}. GPS timestamp recorded.`,
@@ -192,31 +164,25 @@ export default function SiteVisitsPage() {
   }
 
   // Submit Feedback & Auto-Advance Lead Workflow
-  const handleFeedbackSubmit = (e: React.FormEvent) => {
+  const handleFeedbackSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedVisitForFeedback) return
 
-    store.updateSiteVisit(selectedVisitForFeedback.id, {
+    const ok = await store.updateSiteVisit(selectedVisitForFeedback.id, {
       feedback: feedbackReaction,
       feedbackNotes,
       status: "Completed",
     })
+    if (!ok) return
 
     // Auto-advance lead stage to "Visited" in Kanban Pipeline
     if (autoAdvanceLead && selectedVisitForFeedback.leadId) {
-      store.updateLeadStatus(selectedVisitForFeedback.leadId, "Visited")
-      store.addActivity({
-        leadId: selectedVisitForFeedback.leadId,
-        type: "site_visit",
-        title: "Site Visit Completed & Feedback Logged",
-        description: `Feedback: ${feedbackReaction}. Notes: ${feedbackNotes || "None"}`,
-        createdByName: activeAgent.name,
-      })
+      await store.moveLeadStage(selectedVisitForFeedback.leadId, "Visited", activeAgent.name)
     }
 
     // Auto-create next morning follow-up task
     if (autoCreateTask && selectedVisitForFeedback.leadId) {
-      store.addFollowUp({
+      await store.createFollowUp({
         leadId: selectedVisitForFeedback.leadId,
         leadName: selectedVisitForFeedback.leadName,
         leadMobile: selectedVisitForFeedback.leadMobile,
@@ -225,7 +191,7 @@ export default function SiteVisitsPage() {
         taskType: "site_visit_prep",
         priority: feedbackReaction === "Liked" ? "High" : "Medium",
         agentName: activeAgent.name,
-        dueDate: "Tomorrow",
+        dueDate: new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0],
         dueTime: "10:00 AM",
         status: "Upcoming",
       })

@@ -1,5 +1,11 @@
+import { z } from "zod";
 import db from "@/lib/db";
 import { comparePassword, hashPassword, signJWT } from "@/lib/auth-server";
+import {
+  ADMIN_SESSION_JWT_EXP,
+  COMPANY_SESSION_JWT_EXP,
+  PATIENT_SESSION_JWT_EXP,
+} from "@/lib/auth/session-config";
 
 export interface SuperAdminAuthResult {
   user: {
@@ -73,7 +79,7 @@ export async function authenticateSuperAdmin(input: {
       email: platformUser.email,
       role: "SUPER_ADMIN",
     },
-    "4h"
+    ADMIN_SESSION_JWT_EXP
   );
 
   return {
@@ -247,6 +253,16 @@ export async function authenticateCompanyStaff(input: {
     throw new Error("Invalid email or password");
   }
 
+  if (company.status !== "Active") {
+    const err = new Error("This organization workspace is suspended or inactive.") as Error & {
+      statusCode?: number;
+      code?: string;
+    };
+    err.statusCode = 403;
+    err.code = "COMPANY_SUSPENDED";
+    throw err;
+  }
+
   const token = await signJWT(
     {
       userId: user.id,
@@ -255,7 +271,7 @@ export async function authenticateCompanyStaff(input: {
       companyId: company.id,
       companySlug: company.slug,
     },
-    "7d"
+    COMPANY_SESSION_JWT_EXP
   );
 
   return {
@@ -291,6 +307,16 @@ export async function authenticatePatient(input: {
     throw new Error("Clinic not found");
   }
 
+  if (company.status !== "Active") {
+    const err = new Error("This organization workspace is suspended or inactive.") as Error & {
+      statusCode?: number;
+      code?: string;
+    };
+    err.statusCode = 403;
+    err.code = "COMPANY_SUSPENDED";
+    throw err;
+  }
+
   const patient = await db.patient.findFirst({
     where: {
       companyId: company.id,
@@ -305,12 +331,14 @@ export async function authenticatePatient(input: {
     throw new Error("Invalid email/mobile or password");
   }
 
-  let passwordMatch = false;
-  if (patient.password.startsWith("$2a$") || patient.password.startsWith("$2b$")) {
-    passwordMatch = await comparePassword(password, patient.password);
-  } else {
-    passwordMatch = patient.password === password;
-  }
+  // Only bcrypt hashes are accepted; legacy plaintext passwords are rejected (forced password reset required).
+  const isBcryptHash =
+    patient.password.startsWith("$2a$") ||
+    patient.password.startsWith("$2b$") ||
+    patient.password.startsWith("$2y$");
+  const passwordMatch = isBcryptHash
+    ? await comparePassword(password, patient.password)
+    : false;
 
   if (!passwordMatch) {
     throw new Error("Invalid email/mobile or password");
@@ -326,7 +354,7 @@ export async function authenticatePatient(input: {
       companySlug: company.slug,
       role: "PATIENT",
     },
-    "30d"
+    PATIENT_SESSION_JWT_EXP
   );
 
   return {
@@ -342,23 +370,31 @@ export async function authenticatePatient(input: {
   };
 }
 
+import { CANONICAL_ROLES } from "@/lib/auth/rbac";
+
+const CanonicalRoleInputSchema = z.enum(CANONICAL_ROLES);
+
 /**
  * Reassigns a user's role with multi-tenant boundary checks.
  */
 export async function assignStaffRole(input: {
   targetUserId: string;
-  newRole: "COMPANY_ADMIN" | "STAFF";
+  newRole: (typeof CANONICAL_ROLES)[number];
   actorAdminSession: { role: string } | null;
   actorUserSession: { role: string; companyId: string } | null;
 }) {
   const { targetUserId, newRole, actorAdminSession, actorUserSession } = input;
+  const parsedRole = CanonicalRoleInputSchema.safeParse(newRole);
+  if (!parsedRole.success) {
+    throw new Error("Invalid role: must be one of the 6 canonical CRM roles");
+  }
 
   let authorized = false;
   let actingCompanyId: string | null = null;
 
   if (actorAdminSession && actorAdminSession.role === "SUPER_ADMIN") {
     authorized = true;
-  } else if (actorUserSession && actorUserSession.role === "COMPANY_ADMIN") {
+  } else if (actorUserSession && actorUserSession.role === "ADMIN") {
     authorized = true;
     actingCompanyId = actorUserSession.companyId;
   }
@@ -381,7 +417,7 @@ export async function assignStaffRole(input: {
 
   const updatedUser = await db.user.update({
     where: { id: targetUserId },
-    data: { role: newRole },
+    data: { role: parsedRole.data },
     select: {
       id: true,
       name: true,

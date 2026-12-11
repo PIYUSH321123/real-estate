@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
+import { handleTenantGuardError } from "@/lib/tenant-guard";
 import {
   generateUniqueSlug,
   normalizeEditableSlug,
@@ -49,6 +50,8 @@ export async function GET() {
       },
     });
   } catch (err) {
+    const guarded = handleTenantGuardError(err);
+    if (guarded) return guarded;
     console.error("Error fetching agent mini-sites:", err);
     return NextResponse.json({ error: "Failed to load agent mini-sites" }, { status: 500 });
   }
@@ -77,6 +80,7 @@ export async function PATCH(req: NextRequest) {
     const otherSlugs = await db.user.findMany({
       where: { id: { not: ctx.userId }, miniSiteSlug: { not: null } },
       select: { miniSiteSlug: true },
+      take: 500,
     });
 
     const slugSet = new Set(
@@ -124,6 +128,8 @@ export async function PATCH(req: NextRequest) {
       },
     });
   } catch (err) {
+    const guarded = handleTenantGuardError(err);
+    if (guarded) return guarded;
     console.error("Error updating agent mini-site:", err);
     return NextResponse.json({ error: "Failed to update agent mini-site" }, { status: 500 });
   }

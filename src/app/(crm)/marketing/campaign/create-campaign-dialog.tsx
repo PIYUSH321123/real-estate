@@ -91,7 +91,7 @@ export function CreateCampaignDialog({
                     const mappedUsers: User[] = staffData.staff.map((s: any) => ({
                         id: s.id,
                         name: s.name,
-                        role: s.role === "COMPANY_ADMIN" ? "Clinic Admin" : "Therapist"
+                        role: s.role === "ADMIN" ? "Clinic Admin" : "Sales Agent / Therapist"
                     }))
                     setUsers(mappedUsers)
                 } else {

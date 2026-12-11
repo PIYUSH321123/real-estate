@@ -26,60 +26,45 @@ export default function Footer() {
               <span className="font-extrabold text-xl text-white">{SITE_CONFIG.brandName}</span>
             </Link>
             <p className="text-xs leading-relaxed text-[#BAC7C3]">
-              {SITE_CONFIG.tagline}. Dedicated to helping homebuyers find verified premium homes across Pune with complete transparency and 0% buyer brokerage.
+              {SITE_CONFIG.tagline}. Dedicated to helping homebuyers find verified homes across {SITE_CONFIG.city} with complete transparency.
             </p>
-            {/* MahaRERA Badge */}
-            <div className="bg-[#153D37] border border-[#235850] rounded-xl p-3 space-y-1">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                <ShieldCheck className="size-4 text-[#2DD4BF]" />
-                <span>MahaRERA Registered</span>
+            {SITE_CONFIG.rera.number && (
+              <div className="bg-[#153D37] border border-[#235850] rounded-xl p-3 space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                  <ShieldCheck className="size-4 text-[#2DD4BF]" />
+                  <span>{SITE_CONFIG.rera.authority} Registered</span>
+                </div>
+                <p className="text-[11px] text-[#A2B6B0]">
+                  Agent Reg: <strong className="text-white font-mono">{SITE_CONFIG.rera.number}</strong>
+                </p>
+                {SITE_CONFIG.rera.verificationUrl && (
+                  <a
+                    href={SITE_CONFIG.rera.verificationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[10px] text-[#2DD4BF] hover:underline font-semibold"
+                  >
+                    <span>Verify on {SITE_CONFIG.rera.authority} Portal</span>
+                    <ExternalLink className="size-2.5" />
+                  </a>
+                )}
               </div>
-              <p className="text-[11px] text-[#A2B6B0]">
-                Agent Reg: <strong className="text-white font-mono">{SITE_CONFIG.rera.number}</strong>
-              </p>
-              <a
-                href={SITE_CONFIG.rera.verificationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[10px] text-[#2DD4BF] hover:underline font-semibold"
-              >
-                <span>Verify on MahaRERA Portal</span>
-                <ExternalLink className="size-2.5" />
-              </a>
-            </div>
+            )}
           </div>
 
-          {/* Prime Pune Areas */}
+          {/* Prime Areas */}
           <div>
             <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-4">
-              Pune Prime Areas
+              {SITE_CONFIG.city} Prime Areas
             </h4>
             <ul className="space-y-2.5 text-xs">
-              <li>
-                <Link href={`/home#properties`} className="hover:text-white transition-colors">
-                  Baner & Balewadi (₹9,500/sqft avg)
-                </Link>
-              </li>
-              <li>
-                <Link href={`/home#properties`} className="hover:text-white transition-colors">
-                  Wakad & Tathawade (₹7,800/sqft avg)
-                </Link>
-              </li>
-              <li>
-                <Link href={`/home#properties`} className="hover:text-white transition-colors">
-                  Kharadi & Viman Nagar (₹9,200/sqft avg)
-                </Link>
-              </li>
-              <li>
-                <Link href={`/home#properties`} className="hover:text-white transition-colors">
-                  Hinjewadi IT Phase 1-3 (₹6,800/sqft avg)
-                </Link>
-              </li>
-              <li>
-                <Link href={`/home#properties`} className="hover:text-white transition-colors">
-                  Bavdhan & Kothrud (₹8,900/sqft avg)
-                </Link>
-              </li>
+              {SITE_CONFIG.areas.map((area) => (
+                <li key={area.name}>
+                  <Link href={`/home#properties`} className="hover:text-white transition-colors">
+                    {area.name}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -111,7 +96,7 @@ export default function Footer() {
               </li>
               <li>
                 <Link href={`/home/blogs`} className="hover:text-white transition-colors">
-                  Pune Real Estate Market Insights
+                  {SITE_CONFIG.city} Real Estate Market Insights
                 </Link>
               </li>
               <li>
@@ -126,7 +111,7 @@ export default function Footer() {
           {/* Contact Details */}
           <div>
             <h4 className="text-xs font-bold text-white uppercase tracking-wider mb-4">
-              Pune Advisory Desk
+              {SITE_CONFIG.city} Advisory Desk
             </h4>
             <ul className="space-y-3 text-xs">
               <li className="flex items-start gap-2.5">

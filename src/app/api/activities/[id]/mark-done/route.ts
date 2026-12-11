@@ -46,8 +46,8 @@ export async function PATCH(
       });
     }
 
-    const activity = await db.crmActivity.update({
-      where: { id },
+    await db.crmActivity.updateMany({
+      where: { id, leadId: existing.leadId },
       data: {
         status: "done",
         doneAt: new Date(),
@@ -56,6 +56,7 @@ export async function PATCH(
         nextActivityId: nextActivity?.id || null,
       },
     });
+    const activity = await db.crmActivity.findUnique({ where: { id } });
 
     await db.chatterMessage.create({
       data: {

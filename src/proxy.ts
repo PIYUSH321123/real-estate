@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as jose from "jose";
+import { tryGetJwtSecretBytes } from "@/lib/auth/jwt-secret";
 
 function getJwtSecretBytes(): Uint8Array | null {
-  const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) return null;
-  return new TextEncoder().encode(secret);
+  return tryGetJwtSecretBytes();
 }
 
 const PUBLIC_FILE_EXTENSIONS = [
@@ -54,6 +53,57 @@ const PROTECTED_CRM_PREFIXES = [
   "/patient-management",
 ];
 
+const PUBLIC_API_EXACT_PATHS = new Set([
+  "/api/health",
+  "/api/auth/company/login",
+  "/api/auth/company/logout",
+  "/api/auth/staff/login",
+  "/api/auth/staff/logout",
+  "/api/auth/patient/login",
+  "/api/auth/patient/logout",
+  "/api/auth/super-admin/login",
+  "/api/auth/super-admin/logout",
+  "/api/auth/agent-session",
+  "/api/admin/login",
+  "/api/admin/logout",
+  "/api/otp/send",
+  "/api/otp/verify",
+  "/api/me",
+  "/api/public/inquiry",
+]);
+
+function isPublicApiRequest(pathname: string, method: string): boolean {
+  if (PUBLIC_API_EXACT_PATHS.has(pathname)) {
+    return true;
+  }
+  if (
+    pathname.startsWith("/api/telephony/callbacks/") ||
+    pathname === "/api/telephony/callbacks" ||
+    pathname === "/api/telephony/voice-webhook"
+  ) {
+    return true;
+  }
+  if (
+    method === "GET" &&
+    (pathname === "/api/public/properties" ||
+      pathname.startsWith("/api/public/properties/") ||
+      pathname.startsWith("/api/agent-sites/"))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isAdminOnlyApiPath(pathname: string): boolean {
+  return (
+    (pathname.startsWith("/api/admin/") &&
+      pathname !== "/api/admin/login" &&
+      pathname !== "/api/admin/logout") ||
+    pathname === "/api/auth/company/register" ||
+    pathname === "/api/companies"
+  );
+}
+
 function isProtectedCrmPath(pathname: string): boolean {
   // Exact `/properties` is CRM inventory management; `/properties/[slug]` is public buyer showcase
   if (pathname === "/properties") return true;
@@ -84,24 +134,76 @@ function mapLegacyPath(pathname: string): string | null {
   return null;
 }
 
+async function verifyJwtCookie(
+  token: string | undefined,
+  jwtSecret: Uint8Array | null
+): Promise<jose.JWTPayload | null> {
+  if (!token || !jwtSecret) return null;
+  try {
+    const { payload } = await jose.jwtVerify(token, jwtSecret, {
+      algorithms: ["HS256"],
+    });
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
 export default async function proxy(req: NextRequest) {
   const url = req.nextUrl;
   const pathname = url.pathname;
   const hostname = req.headers.get("host") || "";
 
-  // 1. Skip static assets, health checks, and external provider webhooks
+  // 1. Skip Next internals & static assets
   if (
     pathname.startsWith("/_next") ||
-    pathname === "/api/health" ||
-    pathname.startsWith("/api/telephony/callbacks") ||
-    pathname.startsWith("/api/telephony/voice-webhook") ||
-    pathname.startsWith("/api/integrations/meta") ||
     PUBLIC_FILE_EXTENSIONS.some((ext) => pathname.endsWith(ext))
   ) {
     return NextResponse.next();
   }
 
-  // 2. Redirect legacy `/c/[company]/...` URLs to flattened canonical paths
+  const jwtSecret = getJwtSecretBytes();
+
+  // 2. API & /v1/* Authentication Gate (proxy layer defense-in-depth; routes enforce RBAC & DB checks)
+  if (pathname.startsWith("/api/") || pathname === "/api" || pathname.startsWith("/v1/") || pathname === "/v1") {
+    if (isPublicApiRequest(pathname, req.method)) {
+      return NextResponse.next();
+    }
+
+    const adminPayload = await verifyJwtCookie(
+      req.cookies.get("admin_session")?.value,
+      jwtSecret
+    );
+    const hasValidAdmin = Boolean(
+      adminPayload && adminPayload.role === "SUPER_ADMIN" && adminPayload.userId
+    );
+
+    if (isAdminOnlyApiPath(pathname)) {
+      if (!hasValidAdmin) {
+        return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+      }
+      return NextResponse.next();
+    }
+
+    const sessionPayload = await verifyJwtCookie(
+      req.cookies.get("session")?.value,
+      jwtSecret
+    );
+    const hasValidUser = Boolean(
+      sessionPayload &&
+        sessionPayload.userId &&
+        sessionPayload.companyId &&
+        sessionPayload.role
+    );
+
+    if (!hasValidUser && !hasValidAdmin) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    return NextResponse.next();
+  }
+
+  // 3. Redirect legacy `/c/[company]/...` URLs to flattened canonical paths
   const flattenedDestination = mapLegacyPath(pathname);
   if (flattenedDestination) {
     const redirectUrl = new URL(flattenedDestination, req.url);
@@ -109,7 +211,7 @@ export default async function proxy(req: NextRequest) {
     return NextResponse.redirect(redirectUrl, 308);
   }
 
-  // 3. Optional Subdomain Tenant Resolution via configured NEXT_PUBLIC_ROOT_DOMAIN
+  // 4. Optional Subdomain Tenant Resolution via configured NEXT_PUBLIC_ROOT_DOMAIN
   let tenantSlugFromDomain = "";
   const rootDomain = (process.env.NEXT_PUBLIC_ROOT_DOMAIN || "").trim();
   if (rootDomain) {
@@ -131,72 +233,48 @@ export default async function proxy(req: NextRequest) {
   }
   requestHeaders.set("x-current-path", pathname);
 
-  const jwtSecret = getJwtSecretBytes();
-
-  // 4. Super Admin Portal Protection (/admin/*)
-  if (pathname.startsWith("/admin")) {
+  // 5. Super Admin Portal Protection (/admin/*)
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     const adminCookie = req.cookies.get("admin_session")?.value;
+    const verifiedAdmin = await verifyJwtCookie(adminCookie, jwtSecret);
+    const isSuperAdmin = Boolean(
+      verifiedAdmin && verifiedAdmin.role === "SUPER_ADMIN" && verifiedAdmin.userId
+    );
 
     if (pathname === "/admin/login") {
-      if (adminCookie && jwtSecret) {
-        try {
-          const { payload } = await jose.jwtVerify(adminCookie, jwtSecret);
-          if (payload && payload.role === "SUPER_ADMIN") {
-            return NextResponse.redirect(new URL("/admin/dashboard", req.url));
-          }
-        } catch {
-          // Invalid token -> allow login page
-        }
+      if (isSuperAdmin) {
+        return NextResponse.redirect(new URL("/admin/dashboard", req.url));
       }
       return NextResponse.next();
     }
 
-    if (!adminCookie || !jwtSecret) {
-      return NextResponse.redirect(
-        new URL(`/admin/login?redirect=${encodeURIComponent(pathname)}`, req.url)
-      );
-    }
-
-    try {
-      const { payload } = await jose.jwtVerify(adminCookie, jwtSecret);
-      if (!payload || payload.role !== "SUPER_ADMIN") {
-        return NextResponse.redirect(new URL("/admin/login", req.url));
-      }
-      requestHeaders.set("x-user-id", String(payload.userId || ""));
-      requestHeaders.set("x-user-role", String(payload.role || ""));
-      return NextResponse.next({ request: { headers: requestHeaders } });
-    } catch {
+    if (!isSuperAdmin) {
       const res = NextResponse.redirect(
         new URL(`/admin/login?redirect=${encodeURIComponent(pathname)}`, req.url)
       );
-      res.cookies.delete("admin_session");
+      if (adminCookie) {
+        res.cookies.delete("admin_session");
+      }
       return res;
     }
+
+    requestHeaders.set("x-user-id", String(verifiedAdmin!.userId || ""));
+    requestHeaders.set("x-user-role", "SUPER_ADMIN");
+    return NextResponse.next({ request: { headers: requestHeaders } });
   }
 
-  // 5. Strict Authentication for Flattened CRM Routes & `/login`
+  // 6. Strict Authentication for Flattened CRM Routes & `/login`
   const isProtectedCrm = isProtectedCrmPath(pathname);
   const isLoginPage = pathname === "/login";
 
   if (isProtectedCrm || isLoginPage) {
     const sessionCookie = req.cookies.get("session")?.value;
-    let verifiedSession: jose.JWTPayload | null = null;
+    const verifiedSession = await verifyJwtCookie(sessionCookie, jwtSecret);
 
-    if (sessionCookie && jwtSecret) {
-      try {
-        const { payload } = await jose.jwtVerify(sessionCookie, jwtSecret);
-        verifiedSession = payload;
-      } catch {
-        verifiedSession = null;
-      }
-    }
-
-    // Already authenticated -> redirect `/login` to `/dashboard`
     if (isLoginPage && verifiedSession?.userId) {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
 
-    // Protected route without valid verified JWT -> ALWAYS redirect to `/login` (no dev bypass)
     if (isProtectedCrm && (!verifiedSession || !verifiedSession.userId)) {
       const loginRedirect = new URL("/login", req.url);
       loginRedirect.searchParams.set("redirect", pathname);
@@ -220,7 +298,7 @@ export default async function proxy(req: NextRequest) {
     }
   }
 
-  // 6. Security Headers
+  // 7. Security Headers
   const response = NextResponse.next({
     request: {
       headers: requestHeaders,

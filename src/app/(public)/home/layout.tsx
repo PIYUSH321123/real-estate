@@ -4,16 +4,16 @@ import "@/components/landing/landing.css";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Gharsetu Realty | Pune Homes You Can Walk Through This Weekend",
+  title: `${SITE_CONFIG.brandName} | ${SITE_CONFIG.city} Homes You Can Walk Through This Weekend`,
   description:
-    "Handpicked 2, 3 and 4 BHK homes in Baner, Wakad, Kharadi and Hinjewadi. Developer pricing, MahaRERA registered projects, 0% buyer brokerage and a free cab to every site visit.",
+    `Verified 2, 3 and 4 BHK homes across ${SITE_CONFIG.city} with direct developer pricing and RERA-registered project details.`,
   openGraph: {
-    title: "Gharsetu Realty — MahaRERA Verified Pune Homes (0% Brokerage)",
+    title: `${SITE_CONFIG.brandName} — ${SITE_CONFIG.rera.authority} Verified ${SITE_CONFIG.city} Homes`,
     description:
-      "Direct developer pricing, registered MahaRERA projects, and complimentary doorstep AC cab site visits across Pune.",
+      `Direct developer pricing, registered ${SITE_CONFIG.rera.authority} projects, and guided weekend site visits across ${SITE_CONFIG.city}.`,
     type: "website",
     locale: "en_IN",
-    siteName: "Gharsetu Realty",
+    siteName: SITE_CONFIG.brandName,
   },
 };
 
@@ -33,7 +33,7 @@ export default function PublicLandingLayout({ children }: { children: React.Reac
       postalCode: SITE_CONFIG.officeAddress.pincode,
       addressCountry: "IN",
     },
-    areaServed: ["Baner", "Wakad", "Kharadi", "Hinjewadi", "Hadapsar", "Lonavala", "Pune"],
+    areaServed: [...SITE_CONFIG.areas.map((a) => a.name), SITE_CONFIG.city],
     priceRange: "₹48 Lakhs - ₹3.2 Crores",
   };
 

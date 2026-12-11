@@ -64,7 +64,7 @@ export function matchPropertiesForLead(
       reasons.push(`Prime locality match in ${property.locality}`);
     } else {
       score += 10;
-      reasons.push(`Nearby Pune micro-market (${property.locality})`);
+      reasons.push(`Nearby micro-market (${property.locality})`);
     }
 
     // 2. BHK match

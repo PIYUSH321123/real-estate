@@ -538,7 +538,7 @@
 
 .gh-trust {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 0;
 }
 
@@ -1623,7 +1623,7 @@
     grid-column: 1 / -1;
   }
   .gh-trust {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   }
   .gh-trust-item {
     border-right: 0;

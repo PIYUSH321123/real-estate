@@ -1,5 +1,6 @@
 import db from "@/lib/db";
-import { getUserSession } from "@/lib/auth-server";
+import { verifyCompanyJwtPayload } from "@/lib/auth-server";
+import { ForbiddenError } from "@/lib/tenant-guard";
 import {
   Lead,
   Contact,
@@ -40,6 +41,7 @@ import {
 } from "@/types/compliance";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
 import { normalizePhone, toE164 } from "@/lib/utils/phone-normalize";
+import { ComplianceGateService } from "@/lib/services/compliance-gate";
 
 export interface CrmSessionContext {
   companyId: string;
@@ -51,27 +53,47 @@ export interface CrmSessionContext {
 }
 
 export async function getCrmSessionContext(): Promise<CrmSessionContext | null> {
-  const session = await getUserSession();
-  if (!session?.companyId || !session?.userId) {
+  const payload = await verifyCompanyJwtPayload();
+  if (!payload) {
     return null;
   }
 
   const user = await db.user.findUnique({
-    where: { id: String(session.userId) },
-    select: { id: true, name: true, email: true, role: true, companyId: true },
+    where: { id: payload.userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      companyId: true,
+      company: {
+        select: {
+          id: true,
+          slug: true,
+          status: true,
+        },
+      },
+    },
   });
 
-  if (!user || user.companyId !== String(session.companyId)) {
+  if (!user || user.companyId !== payload.companyId || !user.company) {
     return null;
+  }
+
+  if (user.company.status !== "Active") {
+    throw new ForbiddenError(
+      "This organization workspace is suspended or inactive.",
+      "COMPANY_SUSPENDED"
+    );
   }
 
   return {
     companyId: user.companyId,
-    companySlug: String(session.companySlug || ""),
+    companySlug: user.company.slug,
     userId: user.id,
     userName: user.name,
     userEmail: user.email,
-    userRole: (user.role as unknown as UserRole) || "SALES_AGENT",
+    userRole: user.role as unknown as UserRole,
   };
 }
 
@@ -93,7 +115,14 @@ export function parseBudgetToPaise(display?: string): number {
   return Math.round(num * 100);
 }
 
-export async function loadFullCrmBootstrap(companyId: string) {
+export async function loadFullCrmBootstrap(
+  companyId: string,
+  options?: { limit?: number; includeActivityDetails?: boolean }
+) {
+  const safeLimit = Math.min(Math.max(options?.limit ?? 50, 1), 100);
+  const logLimit = Math.min(safeLimit, 50);
+  const includeDetails = options?.includeActivityDetails ?? false;
+
   const [
     dbContacts,
     dbLeads,
@@ -112,51 +141,61 @@ export async function loadFullCrmBootstrap(companyId: string) {
     dbComplianceLogs,
     dbConsents,
     dbOptOuts,
+    dbDndEntries,
     dbAuditLogs,
     dbLostReasons,
     dbUsers,
   ] = await Promise.all([
-    db.contact.findMany({ where: { companyId }, orderBy: { updatedAt: "desc" } }),
+    db.contact.findMany({ where: { companyId }, orderBy: { updatedAt: "desc" }, take: safeLimit }),
     db.lead.findMany({
       where: { companyId },
       orderBy: { createdAt: "desc" },
+      take: safeLimit,
       include: {
         assignedTherapist: { select: { id: true, name: true } },
-        activities: { orderBy: { createdAt: "desc" } },
-        crmActivities: { orderBy: { dueDate: "asc" } },
-        chatterMessages: { orderBy: { createdAt: "asc" } },
+        ...(includeDetails
+          ? {
+              activities: { orderBy: { createdAt: "desc" }, take: 20 },
+              crmActivities: { orderBy: { dueDate: "asc" }, take: 20 },
+              chatterMessages: { orderBy: { createdAt: "asc" }, take: 20 },
+            }
+          : {}),
       },
     }),
-    db.property.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
+    db.property.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
     db.siteVisit.findMany({
       where: { companyId },
       orderBy: { createdAt: "desc" },
+      take: safeLimit,
       include: {
         lead: { select: { name: true, mobile: true } },
         property: { select: { title: true, locality: true } },
       },
     }),
-    db.followUpTask.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
+    db.followUpTask.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
     db.deal.findMany({
       where: { companyId },
       orderBy: { createdAt: "desc" },
+      take: safeLimit,
       include: { lead: { select: { name: true, locality: true } } },
     }),
-    db.notification.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 50 }),
-    db.coBrokingListing.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.documentRecord.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.loanApplication.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.referral.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.callLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.whatsAppMessage.findMany({ where: { companyId }, orderBy: { createdAt: "asc" } }),
-    db.numberRoute.findMany({ where: { companyId }, orderBy: { createdAt: "desc" } }),
-    db.complianceLog.findMany({ where: { companyId }, orderBy: { evaluatedAt: "desc" }, take: 100 }),
-    db.consent.findMany({ where: { companyId }, orderBy: { capturedAt: "desc" } }),
-    db.optOut.findMany({ where: { companyId }, orderBy: { optedOutAt: "desc" } }),
-    db.auditLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 100 }),
-    db.lostReason.findMany({ where: { isActive: true }, orderBy: { displayOrder: "asc" } }),
+    db.notification.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
+    db.coBrokingListing.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
+    db.documentRecord.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
+    db.loanApplication.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
+    db.referral.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
+    db.callLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
+    db.whatsAppMessage.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
+    db.numberRoute.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 50 }),
+    db.complianceLog.findMany({ where: { companyId }, orderBy: { evaluatedAt: "desc" }, take: logLimit }),
+    db.consent.findMany({ where: { companyId }, orderBy: { capturedAt: "desc" }, take: logLimit }),
+    db.optOut.findMany({ where: { companyId }, orderBy: { optedOutAt: "desc" }, take: logLimit }),
+    db.dndEntry.findMany({ where: { companyId, isActive: true }, orderBy: { registeredAt: "desc" }, take: logLimit }),
+    db.auditLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
+    db.lostReason.findMany({ where: { isActive: true }, orderBy: { displayOrder: "asc" }, take: 50 }),
     db.user.findMany({
       where: { companyId },
+      take: 100,
       select: {
         id: true,
         name: true,
@@ -197,7 +236,47 @@ export async function loadFullCrmBootstrap(companyId: string) {
       source: (l.source as LeadSource) || "Website",
     });
 
-    const leadActs = (l.activities || []).map((a) => ({
+    const leadWithNested = l as typeof l & {
+      activities?: Array<{
+        id: string;
+        leadId: string;
+        type: string;
+        title: string;
+        description: string;
+        operator: string | null;
+        createdAt: Date;
+      }>;
+      crmActivities?: Array<{
+        id: string;
+        leadId: string;
+        type: string;
+        summary: string;
+        dueDate: Date;
+        status: string;
+        assignedToName: string;
+        doneAt: Date | null;
+        doneByName: string | null;
+        feedback: string | null;
+        nextActivityId: string | null;
+        createdAt: Date;
+        updatedAt: Date;
+      }>;
+      chatterMessages?: Array<{
+        id: string;
+        leadId: string;
+        type: string;
+        channel: string;
+        content: string;
+        authorId: string | null;
+        authorName: string;
+        authorRole: string | null;
+        mentions: string[];
+        metadata: unknown;
+        createdAt: Date;
+      }>;
+    };
+
+    const leadActs = (leadWithNested.activities || []).map((a) => ({
       id: a.id,
       leadId: a.leadId,
       type: (a.type as "stage_change" | "call" | "whatsapp" | "site_visit" | "note" | "task" | "brochure_view" | "form") || "note",
@@ -209,7 +288,7 @@ export async function loadFullCrmBootstrap(companyId: string) {
     }));
     activities!.push(...leadActs);
 
-    for (const ca of l.crmActivities || []) {
+    for (const ca of leadWithNested.crmActivities || []) {
       crmActivities.push({
         id: ca.id,
         leadId: ca.leadId,
@@ -227,7 +306,7 @@ export async function loadFullCrmBootstrap(companyId: string) {
       });
     }
 
-    for (const cm of l.chatterMessages || []) {
+    for (const cm of leadWithNested.chatterMessages || []) {
       chatterMessages.push({
         id: cm.id,
         leadId: cm.leadId,
@@ -452,38 +531,6 @@ export async function loadFullCrmBootstrap(companyId: string) {
     description: nr.assignedAgent ? `Assigned to ${nr.assignedAgent}` : undefined,
   }));
 
-  const complianceLogs: ComplianceLog[] = dbComplianceLogs.map((cl) => {
-    const ch = (cl.channel || "call").toLowerCase();
-    const isMsg = ch === "whatsapp" || ch === "sms" || ch === "email";
-    const logType: ComplianceLog["type"] =
-      ch === "whatsapp"
-        ? "WhatsApp · service"
-        : ch === "sms"
-        ? "SMS · transactional"
-        : "AI call · service";
-    return {
-      id: cl.id,
-      subject: isMsg ? "message" : "call",
-      contactId: "",
-      contactName: cl.phoneE164,
-      contactPhone: cl.phoneE164,
-      type: logType,
-      checks: {
-        consent: { passed: true, details: "Recorded" },
-        optOut: { passed: true, details: "Clear" },
-        dnd: { passed: true, details: "Checked" },
-        timeWindow: { passed: true, details: "09:00–21:00 IST", istTime: "IST" },
-        frequencyCap: { passed: true, details: "Within cap", callsToday: 0, callsThisWeek: 0 },
-        spamRisk: { passed: true, details: "Normal", answerRatePct: 0, blockRatePct: 0 },
-      },
-      decision: (cl.decision as ComplianceLog["decision"]) || "Allowed",
-      reason: cl.reason,
-      numberSeries: "1600 (service)",
-      triggeredBy: cl.ruleTriggered || "system",
-      createdAt: cl.evaluatedAt.toISOString(),
-    };
-  });
-
   const consents: ConsentRecord[] = dbConsents.map((c) => ({
     id: c.id,
     contactId: "",
@@ -509,6 +556,68 @@ export async function loadFullCrmBootstrap(companyId: string) {
     reason: o.reason || "opt_out",
     createdAt: o.optedOutAt.toISOString(),
   }));
+
+  const dndPhoneMap = new Map(
+    dbDndEntries.map((d) => [toE164(d.phoneE164), d])
+  );
+
+  const complianceLogs: ComplianceLog[] = dbComplianceLogs.map((cl) => {
+    const ch = (cl.channel || "call").toLowerCase();
+    const isMsg = ch === "whatsapp" || ch === "sms" || ch === "email";
+    const evalChannel: "call" | "whatsapp" | "sms" | "email" =
+      ch === "whatsapp" || ch === "sms" || ch === "email" ? ch : "call";
+    const logType: ComplianceLog["type"] =
+      ch === "whatsapp"
+        ? "WhatsApp · service"
+        : ch === "sms"
+        ? "SMS · transactional"
+        : "AI call · service";
+    const normalizedPhone = toE164(cl.phoneE164);
+    const dndMatch = dndPhoneMap.get(normalizedPhone);
+    const leadCalls = dbCalls
+      .filter((c) => toE164(c.callerNumber) === normalizedPhone)
+      .map((c) => ({ createdAt: c.createdAt.toISOString() }));
+
+    const evaluated = ComplianceGateService.evaluate({
+      contactId: "",
+      contactName: normalizedPhone,
+      phone: normalizedPhone,
+      channel: evalChannel,
+      purpose: "service",
+      triggeredBy: cl.ruleTriggered || "system",
+      consents,
+      optOuts,
+      dndResult: dndMatch
+        ? {
+            isDnd: true,
+            source: dndMatch.source,
+            reason: dndMatch.reason || "Number is on DND",
+          }
+        : {
+            isDnd: false,
+            source: "internal_db",
+            reason: "Clear on internal DND registry",
+          },
+      recentCallLogs: dbCalls,
+      leadPastCalls: leadCalls,
+      evaluatedAt: cl.evaluatedAt,
+    });
+
+    return {
+      id: cl.id,
+      subject: isMsg ? "message" : "call",
+      contactId: "",
+      contactName: cl.phoneE164,
+      contactPhone: cl.phoneE164,
+      type: logType,
+      checks: evaluated.checks,
+      decision: (cl.decision as ComplianceLog["decision"]) || evaluated.decision,
+      reason: cl.reason || evaluated.reason,
+      numberSeries: evaluated.numberSeries,
+      triggeredBy: cl.ruleTriggered || "system",
+      createdAt: cl.evaluatedAt.toISOString(),
+    };
+  });
 
   const auditLogs: AuditLog[] = dbAuditLogs.map((a) => ({
     id: a.id,

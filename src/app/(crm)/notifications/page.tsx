@@ -46,23 +46,15 @@ export default function NotificationsPage() {
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  const handleMarkAllRead = () => {
-    store.markAllNotificationsRead();
-    toast.success("All Notifications Marked Read");
-    fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ markAllRead: true }),
-    }).catch(() => {});
+  const handleMarkAllRead = async () => {
+    const ok = await store.markAllNotificationsRead();
+    if (ok) {
+      toast.success("All Notifications Marked Read");
+    }
   };
 
-  const handleMarkSingleRead = (id: string, linkUrl?: string) => {
-    store.markNotificationRead(id);
-    fetch("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    }).catch(() => {});
+  const handleMarkSingleRead = async (id: string, linkUrl?: string) => {
+    await store.markNotificationRead(id);
     if (linkUrl) {
       const resolved = linkUrl.replace(/^\/c\/[^/]+\/dashboard/, "") || "/dashboard";
       router.push(resolved.startsWith("/") ? resolved : `/${resolved}`);

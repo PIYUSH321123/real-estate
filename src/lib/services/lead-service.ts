@@ -217,23 +217,37 @@ export function processWebsiteLead(data: WebsiteLeadSubmission): LeadSubmissionR
 }
 
 /**
- * Client-callable entry point: posts to /api/leads on the server AND persists
- * immediately into the browser's gharsetuStore + localStorage for instant CRM sync.
+ * Client-callable entry point: posts strictly to /api/public/inquiry on the server.
  */
 export async function submitWebsiteLead(
   data: WebsiteLeadSubmission
 ): Promise<LeadSubmissionResult> {
-  // Server-side direct execution
   if (typeof window === "undefined") {
     return processWebsiteLead(data);
   }
 
-  // Browser execution: POST to /api/leads first so server registers it too
+  const composedMessage = [
+    data.inquiryType === "callback" ? "Callback requested" : "Site visit inquiry",
+    data.preferredDay ? `Preferred day: ${data.preferredDay}` : "",
+    data.notes || "",
+  ]
+    .filter(Boolean)
+    .join(" — ")
+    .slice(0, 500);
+
+  const payload = {
+    name: data.name,
+    phone: data.mobile,
+    ...(composedMessage ? { message: composedMessage } : {}),
+    ...(data.propertyId ? { propertyId: data.propertyId } : {}),
+  };
+
   try {
-    const res = await fetch("/api/leads", {
+    const res = await fetch("/api/public/inquiry", {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
     });
 
     let json: Record<string, unknown> = {};
@@ -244,48 +258,23 @@ export async function submitWebsiteLead(
     }
 
     if (!res.ok) {
-      // Surface 4xx validation errors to the user; fall back locally on 5xx server glitches
-      if (res.status >= 400 && res.status < 500) {
-        return {
-          success: false,
-          message:
-            (typeof json.error === "string" && json.error) ||
-            "Please check your details and try again.",
-        };
-      }
-      console.warn("Server returned 5xx on /api/leads, registering locally:", json);
-      return processWebsiteLead(data);
-    }
-
-    // Mirror exact server-created records into browser store + localStorage
-    try {
-      if (json.lead && typeof json.lead === "object") {
-        gharsetuStore.addLead(json.lead as Lead);
-      }
-      if (json.siteVisit && typeof json.siteVisit === "object") {
-        gharsetuStore.addSiteVisit(json.siteVisit as SiteVisit);
-      }
-      if (json.followUp && typeof json.followUp === "object") {
-        gharsetuStore.addFollowUp(json.followUp as FollowUpTask);
-      }
-    } catch (mirrorErr) {
-      console.warn("Local mirror warning (server already saved):", mirrorErr);
-    }
-
-    return json as unknown as LeadSubmissionResult;
-  } catch (err) {
-    console.warn("API submission unreachable, saving locally to CRM store:", err);
-    try {
-      return processWebsiteLead(data);
-    } catch (localErr) {
-      console.error("Local lead registration failed:", localErr);
       return {
         success: false,
         message:
-          localErr instanceof Error
-            ? `Booking error: ${localErr.message}`
-            : "Could not save your booking. Please try again or call us directly.",
+          (typeof json.error === "string" && json.error) ||
+          "Please check your details and try again.",
       };
     }
+
+    return {
+      success: true,
+      message: "Thank you! Your inquiry has been registered.",
+    };
+  } catch (err) {
+    console.error("Public inquiry submission failed:", err);
+    return {
+      success: false,
+      message: "Could not save your inquiry right now. Please try again.",
+    };
   }
 }

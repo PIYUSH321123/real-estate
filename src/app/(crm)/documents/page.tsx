@@ -107,37 +107,20 @@ export default function DocumentVaultPage() {
     "Salary Slips (3 Months) & Form 16",
   ]
 
-  const handleRequestDoc = (e: React.FormEvent) => {
+  const handleRequestDoc = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newDocTitle) return
 
     const targetDeal = newDocTargetDeal || selectedDealName
 
-    const newDoc = store.addDocument({
+    const createdDoc = await store.createDocument({
       dealName: targetDeal,
       docTitle: newDocTitle,
       status: "Missing",
       note: "Dispatched secure mobile upload link via WhatsApp",
       requiredFor: newDocTrack,
     })
-
-    fetch("/api/documents", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newDoc),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
-
-    store.addNotification({
-      userName: activeAgent.name || "Team",
-      type: "document",
-      title: "Document Upload Link Dispatched",
-      message: `Requested ${newDocTitle} for ${targetDeal}. Secure upload link active for 48 hours.`,
-      linkUrl: `/documents`,
-      isRead: false,
-      severity: "info",
-    })
+    if (!createdDoc) return
 
     setNewDocTitle("")
     setDialogOpen(false)
@@ -146,34 +129,37 @@ export default function DocumentVaultPage() {
     })
   }
 
-  const handleNudgeClient = (doc: DocumentItem) => {
-    const uploadUrl = `${process.env.NEXT_PUBLIC_APP_URL || ""}/u/${doc.id}?deal=${encodeURIComponent(doc.dealName)}`
+  const handleNudgeClient = async (doc: DocumentItem) => {
+    const uploadUrl = `${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/u/${doc.id}?deal=${encodeURIComponent(doc.dealName)}`
     const message = encodeURIComponent(
       `Hello,\n\nTo expedite your property registration and bank disbursement for *${doc.dealName}*, please upload your *${doc.docTitle}* here:\n\n👉 ${uploadUrl}`
     )
 
     window.open(`https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer")
 
-    store.updateDocumentStatus(doc.id, "Missing", `Nudge resent via WhatsApp on ${new Date().toLocaleDateString()}`)
+    const ok = await store.updateDocumentStatus(doc.id, "Missing", `Nudge resent via WhatsApp on ${new Date().toLocaleDateString()}`)
+    if (!ok) return
 
     toast.success("WhatsApp Nudge Delivered", {
       description: `Instant mobile upload link resent to buyer for "${doc.docTitle}".`,
     })
   }
 
-  const handleStatusChange = (docId: string, newStatus: DocumentItem["status"]) => {
-    store.updateDocumentStatus(docId, newStatus)
+  const handleStatusChange = async (docId: string, newStatus: DocumentItem["status"]) => {
+    const ok = await store.updateDocumentStatus(docId, newStatus)
+    if (!ok) return
     toast.success("Document Status Updated", {
       description: `Updated status to "${newStatus}".`,
     })
   }
 
-  const handleSimulateBuyerUpload = (doc: DocumentItem) => {
-    store.updateDocumentStatus(
+  const handleSimulateBuyerUpload = async (doc: DocumentItem) => {
+    const ok = await store.updateDocumentStatus(
       doc.id,
       "Received",
       `Uploaded by buyer via mobile camera at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
     )
+    if (!ok) return
 
     store.addNotification({
       userName: activeAgent.name || "Team",

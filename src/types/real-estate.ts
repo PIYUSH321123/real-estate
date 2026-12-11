@@ -34,6 +34,15 @@ export type UserRole =
   | "MARKETING"        // Campaigns & Ad Studio Coordinator
   | "CHANNEL_PARTNER"; // External Broker / Co-broker Network Partner
 
+export const CANONICAL_USER_ROLES = [
+  "ADMIN",
+  "SALES_MANAGER",
+  "SALES_AGENT",
+  "TELECALLER",
+  "MARKETING",
+  "CHANNEL_PARTNER",
+] as const;
+
 export interface TeamMember {
   id: string;
   name: string;

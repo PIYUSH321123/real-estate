@@ -1,6 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import db from "@/lib/db";
-import { getCrmSessionContext, loadFullCrmBootstrap, parseBudgetToPaise } from "@/lib/crm-db";
+import { formatRupeeShort, getCrmSessionContext, parseBudgetToPaise } from "@/lib/crm-db";
+import { hasPermission } from "@/lib/auth/rbac";
+import { toJsonSafe } from "@/lib/serialize";
+import {
+  assertLeadInCompany,
+  assertPropertyInCompany,
+  handleTenantGuardError,
+  requireAnyPermission,
+  scopeByOwnership,
+} from "@/lib/tenant-guard";
+
+const SmartMatchBroadcastSchema = z
+  .object({
+    propertyId: z.string().min(1, "propertyId is required").max(64),
+    leadIds: z.array(z.string().min(1).max(64)).min(1).max(100),
+  })
+  .strict();
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,21 +25,64 @@ export async function GET(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["leads:view_all", "leads:view_team", "leads:view_own"]);
 
     const { searchParams } = new URL(req.url);
     const propertyId = searchParams.get("propertyId");
-    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
+    if (propertyId) {
+      await assertPropertyInCompany(propertyId, ctx.companyId);
+    }
 
-    const properties = bootstrap.properties;
-    const leads = bootstrap.leads;
+    const canViewAllProps = hasPermission(ctx.userRole, "properties:view_all");
+    const leadWhere = scopeByOwnership(ctx, { companyId: ctx.companyId });
 
-    const targetProperty = propertyId
-      ? properties.find((p) => p.id === propertyId || p.slug === propertyId)
-      : properties[0];
+    const [dbProps, dbLeads] = await Promise.all([
+      db.property.findMany({
+        where: {
+          companyId: ctx.companyId,
+          ...(canViewAllProps ? {} : { isShared: true }),
+          ...(propertyId ? { OR: [{ id: propertyId }, { slug: propertyId }] } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      }),
+      db.lead.findMany({
+        where: leadWhere,
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
 
-    if (!targetProperty) {
+    const p = dbProps[0];
+    if (!p) {
       return NextResponse.json({ success: true, matches: [], property: null });
     }
+
+    const targetProperty = {
+      id: p.id,
+      slug: p.slug || p.id,
+      title: p.title,
+      locality: p.locality,
+      bhk: p.bhk,
+      price: p.pricePaise ? Number(p.pricePaise) / 100 : 0,
+      priceDisplay: p.priceDisplay,
+    };
+
+    const leads = dbLeads.map((l) => {
+      const budgetPaiseNum = l.budgetPaise
+        ? Number(l.budgetPaise)
+        : parseBudgetToPaise(l.budgetDisplay || "");
+      return {
+        id: l.id,
+        name: l.name,
+        bhk: l.bhk || "",
+        locality: l.locality || "",
+        budgetDisplay: l.budgetDisplay || formatRupeeShort(budgetPaiseNum, true),
+        budgetPaise: budgetPaiseNum,
+        score: l.score,
+        heat: l.score >= 75 ? ("Hot" as const) : l.score >= 45 ? ("Warm" as const) : ("Cold" as const),
+      };
+    });
 
     const propLocality = (targetProperty.locality || "").toLowerCase().trim();
     const propBhk = (targetProperty.bhk || "").toLowerCase().trim();
@@ -80,13 +140,17 @@ export async function GET(req: NextRequest) {
       .filter((m) => m.matchScore >= 40)
       .sort((a, b) => b.matchScore - a.matchScore);
 
-    return NextResponse.json({
-      success: true,
-      property: targetProperty,
-      matches,
-      totalMatches: matches.length,
-    });
+    return NextResponse.json(
+      toJsonSafe({
+        success: true,
+        property: targetProperty,
+        matches,
+        totalMatches: matches.length,
+      })
+    );
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to fetch smart matches:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch smart matches" },
@@ -101,42 +165,47 @@ export async function POST(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["leads:view_all", "leads:view_team", "leads:view_own"]);
 
-    const body = await req.json();
-    const { propertyId, leadIds } = body;
+    const rawBody = await req.json();
+    const parsed = SmartMatchBroadcastSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
 
-    const targetProperty = await db.property.findFirst({
-      where: { id: String(propertyId || ""), companyId: ctx.companyId },
-    });
-    const title = targetProperty?.title || "Selected Property";
+    const { propertyId, leadIds } = parsed.data;
+    const targetProperty = await assertPropertyInCompany(propertyId, ctx.companyId);
+
+    const verifiedLeads = [];
+    for (const id of leadIds) {
+      verifiedLeads.push(await assertLeadInCompany(id, ctx.companyId));
+    }
 
     let broadcastCount = 0;
-    if (Array.isArray(leadIds)) {
-      for (const leadId of leadIds) {
-        const lead = await db.lead.findFirst({
-          where: { id: String(leadId), companyId: ctx.companyId },
-        });
-        if (!lead) continue;
-
-        await db.leadActivity.create({
-          data: {
-            leadId: lead.id,
-            type: "whatsapp",
-            title: "Smart Match Shared",
-            description: `Shared property "${title}" via WhatsApp Smart Match.`,
-            operator: ctx.userName,
-          },
-        });
-        broadcastCount++;
-      }
+    for (const lead of verifiedLeads) {
+      await db.leadActivity.create({
+        data: {
+          leadId: lead.id,
+          type: "whatsapp",
+          title: "Smart Match Shared",
+          description: `Shared property "${targetProperty.title}" via WhatsApp Smart Match.`,
+          operator: ctx.userName,
+        },
+      });
+      broadcastCount++;
     }
 
     return NextResponse.json({
       success: true,
       broadcastCount,
-      message: `Shared "${title}" with ${broadcastCount} matched buyers.`,
+      message: `Shared "${targetProperty.title}" with ${broadcastCount} matched buyers.`,
     });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to broadcast smart matches:", error);
     return NextResponse.json(
       { success: false, error: "Failed to broadcast smart matches" },

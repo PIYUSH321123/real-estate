@@ -11,12 +11,30 @@ export interface TrustMetric {
   iconName: "ShieldCheck" | "Percent" | "Users" | "Car" | "Clock" | "Building2";
 }
 
+export interface AreaHighlight {
+  name: string;
+  note: string;
+}
+
+export interface FaqEntry {
+  question: string;
+  answer: string;
+  defaultOpen?: boolean;
+  includeReraVerificationLink?: boolean;
+}
+
 export interface SiteConfig {
   appUrl: string;
   brandName: string;
   legalEntityName: string;
   tagline: string;
   city: string;
+  stats: {
+    familiesGuided: number;
+  };
+  perks: {
+    freeCabVisits: boolean;
+  };
   primaryPhone: string;
   primaryPhoneDisplay: string;
   whatsappPhone: string;
@@ -43,50 +61,129 @@ export interface SiteConfig {
     fullText: string;
     disclaimer: string;
   };
+  areas: AreaHighlight[];
+  faq: {
+    eyebrow: string;
+    heading: string;
+    subheading: string;
+    deskHours: string;
+    items: FaqEntry[];
+  };
+  footer: {
+    navigationLinks: Array<{ label: string; href: string }>;
+  };
   trustMetrics: TrustMetric[];
 }
 
-const brandName = process.env.NEXT_PUBLIC_APP_NAME || "Real Estate CRM";
-const legalEntityName = process.env.NEXT_PUBLIC_LEGAL_ENTITY || brandName;
-const supportPhone = process.env.NEXT_PUBLIC_SUPPORT_PHONE || "";
-const supportWhatsapp = (process.env.NEXT_PUBLIC_WHATSAPP_PHONE || supportPhone).replace(/\D/g, "");
-const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
-const reraNumber = process.env.NEXT_PUBLIC_RERA_ID || "";
-const city = process.env.NEXT_PUBLIC_CITY || "";
-const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+function readPublicStr(value: string | undefined, fallback = ""): string {
+  const trimmed = value?.trim();
+  return trimmed && trimmed !== "undefined" ? trimmed : fallback;
+}
+
+const brandName = readPublicStr(process.env.NEXT_PUBLIC_APP_NAME, "Real Estate CRM");
+const legalEntityName = readPublicStr(process.env.NEXT_PUBLIC_LEGAL_ENTITY, brandName);
+const supportPhone = readPublicStr(process.env.NEXT_PUBLIC_SUPPORT_PHONE, "");
+const supportWhatsapp = readPublicStr(process.env.NEXT_PUBLIC_WHATSAPP_PHONE, supportPhone).replace(/\D/g, "");
+const supportEmail = readPublicStr(process.env.NEXT_PUBLIC_SUPPORT_EMAIL, "");
+const reraNumber = readPublicStr(process.env.NEXT_PUBLIC_RERA_ID, "");
+const city = readPublicStr(process.env.NEXT_PUBLIC_CITY ?? "Pune", "Pune");
+const appUrl = readPublicStr(process.env.NEXT_PUBLIC_APP_URL, "");
+const rawFamilies = Number(process.env.NEXT_PUBLIC_FAMILIES_GUIDED ?? 0);
+const familiesGuided = Number.isFinite(rawFamilies) && rawFamilies > 0 ? Math.floor(rawFamilies) : 0;
+const freeCabVisits = process.env.NEXT_PUBLIC_FREE_CAB === "true";
+
+const areaList: AreaHighlight[] = [
+  { name: "Baner", note: "High Street dining & metro corridor" },
+  { name: "Wakad", note: "Expressway & IT park proximity" },
+  { name: "Kharadi", note: "EON IT Hub & luxury gated villas" },
+  { name: "Hinjewadi", note: `${city}'s premier tech & retail hub` },
+  { name: "Hadapsar", note: "Magarpatta & SP Infocity belt" },
+  { name: "Lonavala", note: "Sahyadri hills & Pavna lake escapes" },
+];
 
 export const SITE_CONFIG: SiteConfig = {
   appUrl,
   brandName,
   legalEntityName,
-  tagline: process.env.NEXT_PUBLIC_TAGLINE || "Real Estate Sales & Advisory Platform",
+  tagline: readPublicStr(process.env.NEXT_PUBLIC_TAGLINE, "Real Estate Sales & Advisory Platform"),
   city,
+  stats: {
+    familiesGuided,
+  },
+  perks: {
+    freeCabVisits,
+  },
   primaryPhone: supportPhone,
-  primaryPhoneDisplay: process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY || supportPhone,
+  primaryPhoneDisplay: readPublicStr(process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY, supportPhone),
   whatsappPhone: supportWhatsapp,
-  whatsappPhoneDisplay: process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY || supportPhone,
+  whatsappPhoneDisplay: readPublicStr(process.env.NEXT_PUBLIC_SUPPORT_PHONE_DISPLAY, supportPhone),
   email: supportEmail,
   officeAddress: {
-    line1: process.env.NEXT_PUBLIC_OFFICE_LINE1 || "",
-    line2: process.env.NEXT_PUBLIC_OFFICE_LINE2 || "",
-    locality: process.env.NEXT_PUBLIC_OFFICE_LOCALITY || "",
-    city,
-    state: process.env.NEXT_PUBLIC_OFFICE_STATE || "",
-    pincode: process.env.NEXT_PUBLIC_OFFICE_PINCODE || "",
-    googleMapsUrl: process.env.NEXT_PUBLIC_OFFICE_MAPS_URL || "",
+    line1: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_LINE1, ""),
+    line2: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_LINE2, ""),
+    locality: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_LOCALITY, ""),
+    city: readPublicStr(process.env.NEXT_PUBLIC_CITY, city),
+    state: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_STATE, ""),
+    pincode: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_PINCODE, ""),
+    googleMapsUrl: readPublicStr(process.env.NEXT_PUBLIC_OFFICE_MAPS_URL, ""),
   },
   rera: {
     number: reraNumber,
-    authority: process.env.NEXT_PUBLIC_RERA_AUTHORITY || "RERA",
-    verificationUrl: process.env.NEXT_PUBLIC_RERA_URL || "",
+    authority: readPublicStr(process.env.NEXT_PUBLIC_RERA_AUTHORITY, "MahaRERA"),
+    verificationUrl: readPublicStr(
+      process.env.NEXT_PUBLIC_RERA_URL,
+      "https://maharerait.maharashtra.gov.in/"
+    ),
     disclaimer:
       "Project specifications, availability, and pricing displayed are for reference and subject to developer updates.",
     propertyIds: {},
   },
   brokerageClaim: {
-    badgeText: process.env.NEXT_PUBLIC_BROKERAGE_BADGE || "Direct Inventory",
-    fullText: process.env.NEXT_PUBLIC_BROKERAGE_CLAIM || "Verified Developer Inventory",
+    badgeText: readPublicStr(process.env.NEXT_PUBLIC_BROKERAGE_BADGE, "Direct Inventory"),
+    fullText: readPublicStr(process.env.NEXT_PUBLIC_BROKERAGE_CLAIM, "Verified Developer Inventory"),
     disclaimer: "Terms and conditions apply based on project developer agreements.",
+  },
+  areas: areaList,
+  faq: {
+    eyebrow: "Questions",
+    heading: "Before you book a visit",
+    subheading:
+      "Clear answers on pricing, RERA verification, scheduled site visits and home loan assistance.",
+    deskHours: `Call or message our ${city} desk between 9:30 AM and 8:00 PM for floor plans and builder price sheets.`,
+    items: [
+      {
+        question: "How is buyer pricing structured?",
+        answer:
+          "Prices shown reflect direct developer inventory terms. Ask our advisory desk for the written cost sheet before you book.",
+        defaultOpen: true,
+      },
+      {
+        question: "How do I check that a project is RERA registered?",
+        answer:
+          "Every eligible listing displays its RERA registration details where provided. You can verify any project directly on",
+        includeReraVerificationLink: true,
+      },
+      {
+        question: "What happens after I book a site visit?",
+        answer: freeCabVisits
+          ? "We confirm your slot on WhatsApp, arrange complimentary doorstep cab pickup, and an advisor accompanies you on-site. There is no obligation to buy."
+          : "We confirm your slot on WhatsApp and an advisor meets you on-site for a guided project walkthrough. There is no obligation to buy.",
+      },
+      {
+        question: "Can you help with a home loan?",
+        answer:
+          "We share EMI estimates and introduce you to lending partners. You choose the bank and the loan terms.",
+      },
+    ],
+  },
+  footer: {
+    navigationLinks: [
+      { label: "Home", href: "#top" },
+      { label: "Featured Properties", href: "#homes" },
+      { label: `${city} Neighbourhoods`, href: "#areas" },
+      { label: "Client Reviews", href: "#reviews" },
+      { label: "Questions & FAQs", href: "#faq" },
+    ],
   },
   trustMetrics: [],
 };

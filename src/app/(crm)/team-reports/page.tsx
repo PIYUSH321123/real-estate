@@ -163,28 +163,37 @@ export default function TeamReportsPage() {
     })
   }
 
-  const handleBatchReassign = (e: React.FormEvent) => {
+  const handleBatchReassign = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!sourceAgent || !targetAgent) return
 
-    fetch("/api/team-reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceAgent, targetAgent, count: reassignCount }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
-
-    setReassignModalOpen(false)
-    toast.success("Leads Reassigned Successfully", {
-      description: `Moved up to ${reassignCount} leads from ${sourceAgent} to ${targetAgent}.`,
-    })
+    try {
+      const res = await fetch("/api/team-reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceAgent, targetAgent, count: reassignCount }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(payload.error || "Failed to reassign leads")
+      }
+      await store.syncFromServer(true)
+      setReassignModalOpen(false)
+      toast.success("Leads Reassigned Successfully", {
+        description: `Moved up to ${reassignCount} leads from ${sourceAgent} to ${targetAgent}.`,
+      })
+    } catch (err: unknown) {
+      toast.error("Reassignment Failed", {
+        description: err instanceof Error ? err.message : "Could not reassign leads.",
+      })
+    }
   }
 
-  const handleDeactivateMember = (e: React.FormEvent) => {
+  const handleDeactivateMember = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!agentToDeactivate) return
-    const res = store.deactivateUser(agentToDeactivate, activeAgent.name || "Manager", activeAgent.userRole || "ADMIN")
+    const res = await store.deactivateUser(agentToDeactivate, activeAgent.name || "Manager", activeAgent.userRole || "ADMIN")
+    if (!res.success) return
     setDeactivateModalOpen(false)
     toast.warning("Consultant Deactivated", {
       description: res.message,

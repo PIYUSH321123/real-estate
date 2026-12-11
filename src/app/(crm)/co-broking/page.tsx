@@ -90,7 +90,7 @@ export default function CoBrokingPage() {
   }
 
   // Handle Share Submit
-  const handleShareSubmit = (e: React.FormEvent) => {
+  const handleShareSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!shareTitle) {
       toast.error("Please enter a listing title")
@@ -98,7 +98,7 @@ export default function CoBrokingPage() {
     }
 
     const agentLabel = activeAgent.name || "Agency Broker"
-    const newListing = store.addCoBrokingListing({
+    const created = await store.createCoBrokingListing({
       title: `${shareTitle} · ${shareLocality}`,
       locality: shareLocality,
       sharedByAgent: agentLabel,
@@ -108,14 +108,7 @@ export default function CoBrokingPage() {
       status: "Available",
       agreementStatus: "Waiting for partner",
     })
-
-    fetch("/api/co-broking", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newListing),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
+    if (!created) return
 
     setShareTitle("")
     setSelectedInventoryPropId("custom")
@@ -127,15 +120,9 @@ export default function CoBrokingPage() {
   }
 
   // Handle Sign Agreement
-  const handleSignAgreement = (listing: CoBrokingListing) => {
-    store.updateCoBrokingAgreement(listing.id, "Signed by both")
-    fetch("/api/co-broking", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: listing.id, agreementStatus: "Signed by both" }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
+  const handleSignAgreement = async (listing: CoBrokingListing) => {
+    const ok = await store.updateCoBrokingAgreement(listing.id, "Signed by both")
+    if (!ok) return
 
     toast.success("Agreement Executed & Signed", {
       description: `Split agreement for ${listing.title} is now active and binding.`,

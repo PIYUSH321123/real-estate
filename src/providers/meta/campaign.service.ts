@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { decryptSecret } from "@/lib/crypto";
 import { IntegrationProvider } from "@/generated/prisma/index";
 
 const META_GRAPH_BASE = "https://graph.facebook.com";
@@ -17,22 +18,13 @@ export interface CreateMetaCampaignInput {
   spend_cap?: number;
 }
 
-export async function createMetaCampaign(
-  companySlug: string,
+export async function createMetaCampaignForCompany(
+  companyId: string,
   input: CreateMetaCampaignInput
 ) {
-  // 1. Fetch Meta integration for the company
-  const company = await db.company.findUnique({
-    where: { slug: companySlug.toLowerCase() },
-  });
-
-  if (!company) {
-    throw new Error(`Company not found: ${companySlug}`);
-  }
-
   const integration = await db.integration.findFirst({
     where: {
-      companyId: company.id,
+      companyId,
       provider: IntegrationProvider.META,
       isEnabled: true,
     },
@@ -42,21 +34,24 @@ export async function createMetaCampaign(
     throw new Error("Meta Ads integration is not connected or enabled.");
   }
 
-  const config = (integration.config as any) || {};
-  const { accessToken, accountId } = config;
+  const config = (integration.config as Record<string, unknown>) || {};
+  let accessToken = typeof config.accessToken === "string" ? config.accessToken : "";
+  if (!accessToken && typeof config.encryptedAccessToken === "string") {
+    accessToken = decryptSecret(config.encryptedAccessToken);
+  }
+  const accountId = typeof config.accountId === "string" ? config.accountId : "";
 
   if (!accessToken || !accountId) {
     throw new Error("Meta Ads integration is missing configuration credentials.");
   }
 
-  // Check if it's a mock token
+  // Check if it's a mock token (strictly blocked in production)
   if (accessToken.startsWith("mock_")) {
-    console.log("Simulating Meta Ads Campaign Creation:", { accountId, input });
-    await new Promise((resolve) => setTimeout(resolve, 800)); // Simulate network latency
-    
-    // Extract ID suffix cleanly
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Simulated Meta campaigns are disabled in production.");
+    }
     const numericId = accountId.replace("ACT-", "").replace("act_", "");
-    
+
     return {
       id: `act_${numericId}_camp_${Date.now()}`,
       success: true,

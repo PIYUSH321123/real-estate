@@ -131,7 +131,7 @@ export default function PatientsWorkspace({ initialSection }: { initialSection?:
             const res = await fetch(`/api/staff?companySlug=${company}`)
             const data = await res.json()
             if (data.success) {
-                const therapistsOnly = data.staff.filter((member: any) => member.role === "STAFF")
+                const therapistsOnly = data.staff.filter((member: any) => member.role === "SALES_AGENT")
                 setDbTherapists(therapistsOnly)
             }
         } catch (error) {

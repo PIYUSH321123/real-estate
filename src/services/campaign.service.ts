@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import type { Campaign } from "@/app/(crm)/marketing/campaign/data";
 
 export interface CreateCampaignData {
   id?: string;
@@ -16,32 +17,23 @@ export interface CreateCampaignData {
 }
 
 /**
- * Retrieves all campaigns for a given company slug.
+ * Retrieves all campaigns strictly scoped to `companyId`.
  */
-export async function getCampaignsByCompanySlug(companySlug: string) {
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    throw new Error("Company not found");
-  }
-
+export async function getCampaignsByCompanyId(companyId: string): Promise<Campaign[]> {
   const dbCampaigns = await db.campaign.findMany({
-    where: { companyId: company.id },
+    where: { companyId },
     orderBy: { createdAt: "desc" },
   });
 
   return dbCampaigns.map((c) => ({
     id: c.id,
     campaign_name: c.campaignName,
-    source: c.source as any,
+    source: c.source as Campaign["source"],
     budget: c.budget,
     leads: c.leadsCount,
     converted: c.convertedCount,
     revenue: c.revenue,
-    status: c.status as any,
+    status: c.status as Campaign["status"],
     start_date: c.startDate.toISOString().split("T")[0],
     end_date: c.endDate ? c.endDate.toISOString().split("T")[0] : null,
     target_condition: c.targetCondition || undefined,
@@ -49,31 +41,36 @@ export async function getCampaignsByCompanySlug(companySlug: string) {
     assigned_staff_id: c.assignedStaffId || undefined,
     branch_id: c.branchId,
     notes: c.notes || undefined,
-    created_by: c.createdByUserId || "usr-2",
+    created_by: c.createdByUserId || "",
     created_at: c.createdAt.toISOString(),
     updated_at: c.updatedAt.toISOString(),
   }));
 }
 
 /**
- * Creates a campaign in the database for a company.
+ * Creates a campaign in the database strictly scoped to `companyId`.
  */
-export async function createCampaign(companySlug: string, data: CreateCampaignData) {
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    throw new Error("Company not found");
-  }
-
+export async function createCampaignForCompany(
+  companyId: string,
+  createdByUserId: string,
+  data: CreateCampaignData
+) {
   const campaignId = data.id || `cmp-${Date.now()}`;
 
-  const campaign = await db.campaign.create({
+  if (data.assigned_staff_id) {
+    const staffExists = await db.user.findFirst({
+      where: { id: data.assigned_staff_id, companyId },
+      select: { id: true },
+    });
+    if (!staffExists) {
+      throw new Error("Assigned staff member does not belong to this company.");
+    }
+  }
+
+  return await db.campaign.create({
     data: {
       id: campaignId,
-      companyId: company.id,
+      companyId,
       campaignName: data.campaign_name,
       source: data.source,
       budget: data.budget,
@@ -85,9 +82,7 @@ export async function createCampaign(companySlug: string, data: CreateCampaignDa
       assignedStaffId: data.assigned_staff_id || null,
       branchId: data.branch_id,
       notes: data.notes || null,
-      createdByUserId: "usr-2",
+      createdByUserId,
     },
   });
-
-  return campaign;
 }

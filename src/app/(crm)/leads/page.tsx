@@ -232,7 +232,7 @@ export default function LeadsPipelinePage() {
       return;
     }
 
-    const res = store.moveLeadStage(leadId, nextStage, activeAgent.name, activeAgent.role as any);
+    const res = await store.moveLeadStage(leadId, nextStage, activeAgent.name, activeAgent.role as any);
     if (res.success) {
       toast.success(`Stage Advanced to ${nextStage}`, {
         description: `${currentLead.name} progressed to ${nextStage}.`,
@@ -250,7 +250,7 @@ export default function LeadsPipelinePage() {
   // Lost modal confirmation
   const handleConfirmLost = async (reasonCode: string, reasonLabel: string, feedback: string) => {
     if (!leadPendingLost) return;
-    const res = store.moveLeadStage(
+    const res = await store.moveLeadStage(
       leadPendingLost.id,
       "Lost",
       activeAgent.name,
@@ -283,11 +283,12 @@ export default function LeadsPipelinePage() {
     );
   };
 
-  const handleExecuteBulkAssign = () => {
+  const handleExecuteBulkAssign = async () => {
     if (selectedLeadIds.length === 0) return;
-    store.bulkAssignLeads(selectedLeadIds, bulkAgentTarget, activeAgent.name);
+    const assigned = await store.bulkAssignLeads(selectedLeadIds, bulkAgentTarget, activeAgent.name);
+    if (assigned.length === 0) return;
     toast.success("Bulk Reassignment Complete", {
-      description: `Assigned ${selectedLeadIds.length} leads to ${bulkAgentTarget}.`,
+      description: `Assigned ${assigned.length} leads to ${bulkAgentTarget}.`,
     });
     setSelectedLeadIds([]);
   };
@@ -328,54 +329,44 @@ export default function LeadsPipelinePage() {
     executeCreateLead();
   };
 
-  const executeCreateLead = (forceCreateReason?: string) => {
+  const executeCreateLead = async (forceCreateReason?: string) => {
     const phoneE164 = toE164(leadMobile);
-    const res = store.addLead({
-      name: leadName.trim(),
-      mobile: phoneE164,
-      email: leadEmail.trim() || undefined,
-      bhk: leadBhk,
-      locality: leadLocality,
-      city: "",
-      budgetDisplay: leadBudget,
-      timeline: leadTimeline,
-      purpose: leadPurpose,
-      loanNeeded: leadLoanNeeded,
-      source: leadSource,
-      assignedAgent: leadAgent || activeAgent.name || "Unassigned",
-      status: "New",
-      tags: leadLocality ? [leadLocality] : [],
-      notes: leadNotes.trim() || undefined,
-      forceCreateReason: forceCreateReason || "Manual Entry",
-    });
-
-    fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: res.name,
-        mobile: res.mobile,
-        email: res.email,
-        bhk: res.bhk,
-        locality: res.locality,
-        budgetDisplay: res.budgetDisplay,
-        source: res.source,
-        assignedAgent: res.assignedAgent,
-        notes: res.notes,
-        forceCreateReason: forceCreateReason || "Manual Entry",
-      }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {});
-
-    if (res.isDuplicate) {
-      toast.info("Enquiry Merged Into Existing Lead", {
-        description: `Appended enquiry to ${res.name}'s multi-touch profile without data loss.`,
+    try {
+      const apiRes = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: leadName.trim(),
+          mobile: phoneE164,
+          email: leadEmail.trim() || undefined,
+          bhk: leadBhk,
+          locality: leadLocality,
+          budgetDisplay: leadBudget,
+          source: leadSource,
+          assignedAgent: leadAgent || activeAgent.name || "Unassigned",
+          notes: leadNotes.trim() || undefined,
+          forceCreateReason: forceCreateReason || "Manual Entry",
+        }),
       });
-    } else {
-      toast.success("Lead Created Successfully", {
-        description: `${res.name} added to pipeline in "New" stage.`,
-      });
+      const payload = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok) {
+        toast.error("Failed to create lead", { description: payload.error || "Please verify lead fields." });
+        return;
+      }
+      await store.syncFromServer(true);
+
+      if (payload.isDuplicate) {
+        toast.info("Enquiry Merged Into Existing Lead", {
+          description: `Appended enquiry to ${leadName.trim()}'s multi-touch profile without data loss.`,
+        });
+      } else {
+        toast.success("Lead Created Successfully", {
+          description: `${leadName.trim()} added to pipeline in "New" stage.`,
+        });
+      }
+    } catch {
+      toast.error("Network error while creating lead");
+      return;
     }
 
     // Reset Form
@@ -1202,7 +1193,7 @@ export default function LeadsPipelinePage() {
               </div>
             </div>
             <DialogDescription className="text-xs text-[#5B6B65] mt-1.5">
-              Exporting raw customer records requires step-up authentication to prevent data leaks. A 6-digit OTP has been sent to the Owner&apos;s registered phone (+91 98200 XXXXX).
+              Exporting raw customer records requires step-up authentication to prevent data leaks. Enter the verification code sent to your workspace Admin&apos;s registered phone.
             </DialogDescription>
           </DialogHeader>
 

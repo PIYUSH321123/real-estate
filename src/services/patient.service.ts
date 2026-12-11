@@ -1,10 +1,37 @@
 import db from "@/lib/db";
-import { initialPatients, mockTherapists } from "@/app/(crm)/patient-management/patients/_patient-table/patient-data";
 
 /**
- * Maps DB Patient record to Frontend format
+ * Maps DB Patient record to Frontend format (explicitly omits password hash).
  */
-export function mapDbPatientToFrontend(dbPatient: any): any {
+export function mapDbPatientToFrontend(dbPatient: {
+  id: string;
+  name: string;
+  dob: Date | string;
+  gender: string;
+  bloodGroup: string | null;
+  mobile: string;
+  altMobile: string | null;
+  email: string | null;
+  occupation: string | null;
+  address: string | null;
+  height: number;
+  weight: number;
+  bmi: string | null;
+  bp: string | null;
+  condition: string | null;
+  assignedTherapistId: string | null;
+  sessionsAttended: number;
+  sessionsTotal: number;
+  lastVisit: Date | null;
+  balance: number;
+  status: string;
+  createdAt: Date;
+  medicalHistory: unknown;
+  emergencyContact: unknown;
+  documents: unknown;
+  timeline: unknown;
+  invoices: unknown;
+}) {
   return {
     id: dbPatient.id,
     name: dbPatient.name,
@@ -28,7 +55,12 @@ export function mapDbPatientToFrontend(dbPatient: any): any {
     balance: dbPatient.balance,
     status: dbPatient.status,
     created_at: dbPatient.createdAt.toISOString(),
-    medical_history: dbPatient.medicalHistory || { conditions: "", surgeries: "", allergies: "", medications: "" },
+    medical_history: dbPatient.medicalHistory || {
+      conditions: "",
+      surgeries: "",
+      allergies: "",
+      medications: "",
+    },
     emergency_contact: dbPatient.emergencyContact || { name: "", relation: "", phone: "" },
     documents: dbPatient.documents || [],
     timeline: dbPatient.timeline || [],
@@ -36,101 +68,53 @@ export function mapDbPatientToFrontend(dbPatient: any): any {
   };
 }
 
+const PATIENT_SAFE_SELECT = {
+  id: true,
+  name: true,
+  dob: true,
+  gender: true,
+  bloodGroup: true,
+  mobile: true,
+  altMobile: true,
+  email: true,
+  occupation: true,
+  address: true,
+  height: true,
+  weight: true,
+  bmi: true,
+  bp: true,
+  condition: true,
+  assignedTherapistId: true,
+  sessionsAttended: true,
+  sessionsTotal: true,
+  lastVisit: true,
+  balance: true,
+  status: true,
+  createdAt: true,
+  medicalHistory: true,
+  emergencyContact: true,
+  documents: true,
+  timeline: true,
+  invoices: true,
+} as const;
+
 /**
- * Retrieves all patients for a company, auto-seeding mock patients if none exist.
+ * Retrieves all patients strictly scoped to `companyId`.
  */
-export async function getPatientsByCompanySlug(companySlug: string) {
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    const error: any = new Error("Company not found.");
-    error.statusCode = 404;
-    throw error;
-  }
-
-  let dbPatients = await db.patient.findMany({
-    where: { companyId: company.id },
+export async function getPatientsByCompanyId(companyId: string) {
+  const dbPatients = await db.patient.findMany({
+    where: { companyId },
+    select: PATIENT_SAFE_SELECT,
     orderBy: { createdAt: "desc" },
   });
-
-  // Seed database with initialPatients if no patients are found for this company
-  if (dbPatients.length === 0) {
-    for (const t of mockTherapists) {
-      try {
-        const existingUser = await db.user.findUnique({
-          where: { email: `${t.id}@mock.com` },
-        });
-        if (!existingUser) {
-          await db.user.create({
-            data: {
-              id: t.id,
-              companyId: company.id,
-              name: t.name,
-              email: `${t.id}@mock.com`,
-              password: "mockpasswordhashed",
-              role: "STAFF",
-            },
-          });
-        }
-      } catch (err) {
-        console.error(`Failed to seed mock therapist ${t.id}:`, err);
-      }
-    }
-
-    for (const p of initialPatients) {
-      try {
-        await db.patient.create({
-          data: {
-            id: p.id,
-            companyId: company.id,
-            name: p.name,
-            dob: new Date(p.dob),
-            gender: p.gender || "Male",
-            bloodGroup: p.blood_group || null,
-            mobile: p.mobile,
-            altMobile: p.alt_mobile || null,
-            email: p.email || null,
-            occupation: p.occupation || null,
-            address: p.address || null,
-            height: p.height || 0,
-            weight: p.weight || 0,
-            bmi: p.bmi || null,
-            bp: p.bp || null,
-            condition: p.condition || null,
-            assignedTherapistId: p.assigned_therapist_id || null,
-            sessionsAttended: p.sessions_attended || 0,
-            sessionsTotal: p.sessions_total || 0,
-            balance: p.balance || 0,
-            status: p.status || "Active",
-            medicalHistory: (p.medical_history || {}) as any,
-            emergencyContact: (p.emergency_contact || {}) as any,
-            documents: (p.documents || []) as any,
-            timeline: (p.timeline || []) as any,
-            invoices: (p.invoices || []) as any,
-            createdAt: new Date(p.created_at),
-          },
-        });
-      } catch (err) {
-        console.error(`Failed to seed patient ${p.id}:`, err);
-      }
-    }
-
-    dbPatients = await db.patient.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-    });
-  }
 
   return dbPatients.map(mapDbPatientToFrontend);
 }
 
 /**
- * Creates a new patient record for a company.
+ * Creates a new patient record strictly scoped to `companyId`.
  */
-export async function createPatient(companySlug: string, body: any) {
+export async function createPatientForCompany(companyId: string, body: Record<string, any>) {
   const {
     name,
     dob,
@@ -156,49 +140,44 @@ export async function createPatient(companySlug: string, body: any) {
     invoices,
   } = body;
 
-  if (!companySlug || !name || !dob || !mobile) {
-    const error: any = new Error("Missing required fields (companySlug, name, dob, mobile).");
+  if (!companyId || !name || !dob || !mobile) {
+    const error = new Error("Missing required fields (name, dob, mobile).") as Error & {
+      statusCode?: number;
+    };
     error.statusCode = 400;
     throw error;
   }
 
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    const error: any = new Error("Company not found.");
-    error.statusCode = 404;
-    throw error;
-  }
-
-  // Check if therapist exists in this company
   if (assigned_therapist_id) {
     const therapistExists = await db.user.findFirst({
       where: {
-        id: assigned_therapist_id,
-        companyId: company.id,
+        id: String(assigned_therapist_id),
+        companyId,
       },
+      select: { id: true },
     });
 
     if (!therapistExists) {
-      const error: any = new Error("The selected therapist/staff member does not exist in this company.");
+      const error = new Error(
+        "The selected therapist/staff member does not exist in this company."
+      ) as Error & { statusCode?: number };
       error.statusCode = 400;
       throw error;
     }
   }
 
-  // Check if patient already exists
   const existingPatient = await db.patient.findFirst({
     where: {
-      companyId: company.id,
-      mobile,
+      companyId,
+      mobile: String(mobile),
     },
+    select: { id: true },
   });
 
   if (existingPatient) {
-    const error: any = new Error("A patient with this mobile number already exists.");
+    const error = new Error("A patient with this mobile number already exists.") as Error & {
+      statusCode?: number;
+    };
     error.statusCode = 400;
     throw error;
   }
@@ -208,25 +187,25 @@ export async function createPatient(companySlug: string, body: any) {
   const newPatient = await db.patient.create({
     data: {
       id: customId,
-      companyId: company.id,
-      name,
+      companyId,
+      name: String(name),
       dob: new Date(dob),
       gender: gender || "Male",
       bloodGroup: blood_group || null,
-      mobile,
+      mobile: String(mobile),
       altMobile: alt_mobile || null,
       email: email || null,
       occupation: occupation || null,
       address: address || null,
-      height: parseFloat(height) || 0,
-      weight: parseFloat(weight) || 0,
+      height: Number(height) || 0,
+      weight: Number(weight) || 0,
       bmi: bmi || null,
       bp: bp || null,
       condition: condition || null,
       assignedTherapistId: assigned_therapist_id || null,
       sessionsAttended: 0,
-      sessionsTotal: parseInt(sessions_total) || 0,
-      balance: parseFloat(balance) || 0,
+      sessionsTotal: Number.parseInt(String(sessions_total ?? "0"), 10) || 0,
+      balance: Number(balance) || 0,
       status: "Active",
       medicalHistory: (medical_history || {}) as any,
       emergencyContact: (emergency_contact || {}) as any,
@@ -234,28 +213,33 @@ export async function createPatient(companySlug: string, body: any) {
       timeline: (timeline || []) as any,
       invoices: (invoices || []) as any,
     },
+    select: PATIENT_SAFE_SELECT,
   });
 
   return mapDbPatientToFrontend(newPatient);
 }
 
 /**
- * Updates an existing patient record.
+ * Updates an existing patient record strictly scoped to `companyId`.
  */
-export async function updatePatient(companySlug: string, patientId: string, updatedFields: any) {
-  if (!patientId || !companySlug) {
-    const error: any = new Error("patientId and companySlug are required.");
+export async function updatePatientForCompany(
+  companyId: string,
+  patientId: string,
+  updatedFields: Record<string, any>
+) {
+  if (!patientId || !companyId) {
+    const error = new Error("patientId is required.") as Error & { statusCode?: number };
     error.statusCode = 400;
     throw error;
   }
 
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
+  const existing = await db.patient.findFirst({
+    where: { id: patientId, companyId },
+    select: { id: true },
   });
 
-  if (!company) {
-    const error: any = new Error("Company not found.");
+  if (!existing) {
+    const error = new Error("Patient not found.") as Error & { statusCode?: number };
     error.statusCode = 404;
     throw error;
   }
@@ -267,19 +251,22 @@ export async function updatePatient(companySlug: string, patientId: string, upda
   ) {
     const therapistExists = await db.user.findFirst({
       where: {
-        id: updatedFields.assigned_therapist_id,
-        companyId: company.id,
+        id: String(updatedFields.assigned_therapist_id),
+        companyId,
       },
+      select: { id: true },
     });
 
     if (!therapistExists) {
-      const error: any = new Error("The selected therapist/staff member does not exist in this company.");
+      const error = new Error(
+        "The selected therapist/staff member does not exist in this company."
+      ) as Error & { statusCode?: number };
       error.statusCode = 400;
       throw error;
     }
   }
 
-  const dataToUpdate: any = {};
+  const dataToUpdate: Record<string, unknown> = {};
   if (updatedFields.name !== undefined) dataToUpdate.name = updatedFields.name;
   if (updatedFields.dob !== undefined) dataToUpdate.dob = new Date(updatedFields.dob);
   if (updatedFields.gender !== undefined) dataToUpdate.gender = updatedFields.gender;
@@ -289,29 +276,50 @@ export async function updatePatient(companySlug: string, patientId: string, upda
   if (updatedFields.email !== undefined) dataToUpdate.email = updatedFields.email;
   if (updatedFields.occupation !== undefined) dataToUpdate.occupation = updatedFields.occupation;
   if (updatedFields.address !== undefined) dataToUpdate.address = updatedFields.address;
-  if (updatedFields.height !== undefined) dataToUpdate.height = parseFloat(updatedFields.height) || 0;
-  if (updatedFields.weight !== undefined) dataToUpdate.weight = parseFloat(updatedFields.weight) || 0;
+  if (updatedFields.height !== undefined) dataToUpdate.height = Number(updatedFields.height) || 0;
+  if (updatedFields.weight !== undefined) dataToUpdate.weight = Number(updatedFields.weight) || 0;
   if (updatedFields.bmi !== undefined) dataToUpdate.bmi = updatedFields.bmi;
   if (updatedFields.bp !== undefined) dataToUpdate.bp = updatedFields.bp;
   if (updatedFields.condition !== undefined) dataToUpdate.condition = updatedFields.condition;
-  if (updatedFields.assigned_therapist_id !== undefined) dataToUpdate.assignedTherapistId = updatedFields.assigned_therapist_id || null;
-  if (updatedFields.sessions_attended !== undefined) dataToUpdate.sessionsAttended = parseInt(updatedFields.sessions_attended) || 0;
-  if (updatedFields.sessions_total !== undefined) dataToUpdate.sessionsTotal = parseInt(updatedFields.sessions_total) || 0;
-  if (updatedFields.balance !== undefined) dataToUpdate.balance = parseFloat(updatedFields.balance) || 0;
+  if (updatedFields.assigned_therapist_id !== undefined) {
+    dataToUpdate.assignedTherapistId = updatedFields.assigned_therapist_id || null;
+  }
+  if (updatedFields.sessions_attended !== undefined) {
+    dataToUpdate.sessionsAttended = Number.parseInt(String(updatedFields.sessions_attended), 10) || 0;
+  }
+  if (updatedFields.sessions_total !== undefined) {
+    dataToUpdate.sessionsTotal = Number.parseInt(String(updatedFields.sessions_total), 10) || 0;
+  }
+  if (updatedFields.balance !== undefined) dataToUpdate.balance = Number(updatedFields.balance) || 0;
   if (updatedFields.status !== undefined) dataToUpdate.status = updatedFields.status;
-  if (updatedFields.medical_history !== undefined) dataToUpdate.medicalHistory = updatedFields.medical_history as any;
-  if (updatedFields.emergency_contact !== undefined) dataToUpdate.emergencyContact = updatedFields.emergency_contact as any;
-  if (updatedFields.documents !== undefined) dataToUpdate.documents = updatedFields.documents as any;
-  if (updatedFields.timeline !== undefined) dataToUpdate.timeline = updatedFields.timeline as any;
-  if (updatedFields.invoices !== undefined) dataToUpdate.invoices = updatedFields.invoices as any;
+  if (updatedFields.medical_history !== undefined) {
+    dataToUpdate.medicalHistory = updatedFields.medical_history;
+  }
+  if (updatedFields.emergency_contact !== undefined) {
+    dataToUpdate.emergencyContact = updatedFields.emergency_contact;
+  }
+  if (updatedFields.documents !== undefined) dataToUpdate.documents = updatedFields.documents;
+  if (updatedFields.timeline !== undefined) dataToUpdate.timeline = updatedFields.timeline;
+  if (updatedFields.invoices !== undefined) dataToUpdate.invoices = updatedFields.invoices;
 
-  const updatedPatient = await db.patient.update({
+  const updatedResult = await db.patient.updateMany({
     where: {
       id: patientId,
-      companyId: company.id,
+      companyId,
     },
     data: dataToUpdate,
   });
 
-  return mapDbPatientToFrontend(updatedPatient);
+  if (updatedResult.count === 0) {
+    const error = new Error("Patient not found.") as Error & { statusCode?: number };
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const updatedPatient = await db.patient.findFirst({
+    where: { id: patientId, companyId },
+    select: PATIENT_SAFE_SELECT,
+  });
+
+  return mapDbPatientToFrontend(updatedPatient!);
 }

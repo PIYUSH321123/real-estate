@@ -506,3 +506,19 @@ To facilitate local testing and smooth client demonstrations, the platform is de
 1. **Database-Offline Fallback**: If Prisma fails to connect to PostgreSQL during Super Admin login, it falls back to static checking. Signing in using `admin@physioyoga.com` and password `admin123` will set a valid mock session.
 2. **Meta Ads Mock Consent**: If `META_CLIENT_ID` is not configured, the OAuth flow shifts to an internal mock screen `/c/[companySlug]/dashboard/settings/integrations/meta-mock-auth` allowing users to click a mock "Consent" button and complete the connection flow immediately with fake access tokens.
 3. **Mock Account Pre-fills**: Based on the company slug (`stark`, `wayne`, etc.), the callback generates customized account names (e.g., *Stark Wellness Page*, *Wayne Rehab Channel Ads*) to keep client presentations polished and authentic.
+
+---
+
+## 7. Security & Secret Rotation Checklist (`check-secrets`)
+
+> **Important:** Treat any credentials or keys that were ever placed in `.env.example`, shared logs, or earlier git commits as compromised and rotate them before launching to production.
+
+1. **Supabase Keys**: Rotate the **Service Role / Secret Key** (`SUPABASE_SECRET_KEY` / `SUPABASE_SERVICE_ROLE_KEY`), **Anon / Publishable Key** (`NEXT_PUBLIC_SUPABASE_ANON_KEY`), and **Supabase JWT Secret** in Supabase Project Settings -> API / Auth if any older value was committed to git history.
+2. **Application JWT Secret**: Generate a fresh cryptographically random `JWT_SECRET` (at least 32 characters, e.g. `openssl rand -base64 48`) and remove/invalidate any previous development or default secret.
+3. **Database & Integration Secrets**: Rotate `DATABASE_URL` / `DIRECT_URL` password, `INTEGRATION_ENCRYPTION_KEY` (`openssl rand -hex 32`), `TWILIO_AUTH_TOKEN` / `TWILIO_API_SECRET`, `META_CLIENT_SECRET`, `SUPER_ADMIN_PASSWORD`, and any AI provider keys present in older history.
+4. **Verify Git Hygiene**: Ensure `.env`, `.env.local`, and `.env.*.local` remain untracked:
+   ```bash
+   git ls-files | grep -i env
+   ```
+   Only `.env.example` and typed configuration modules should ever appear in version control.
+

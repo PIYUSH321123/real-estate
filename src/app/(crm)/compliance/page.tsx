@@ -75,8 +75,8 @@ export default function ComplianceCenterPage() {
 
   // Simulator State
   const [simDialogOpen, setSimDialogOpen] = React.useState(false);
-  const [simPhone, setSimPhone] = React.useState("+919890145210");
-  const [simName, setSimName] = React.useState("Simulated Buyer");
+  const [simPhone, setSimPhone] = React.useState("");
+  const [simName, setSimName] = React.useState("");
   const [simChannel, setSimChannel] = React.useState<ComplianceChannel>("call");
   const [simPurpose, setSimPurpose] = React.useState<CompliancePurpose>("service");
   const [simHour, setSimHour] = React.useState<number>(istNow.hours);
@@ -130,17 +130,18 @@ export default function ComplianceCenterPage() {
   };
 
   // Handle Manual Opt-Out
-  const handleSaveOptOut = () => {
+  const handleSaveOptOut = async () => {
     if (!optOutPhone.trim()) {
       toast.error("Please enter a phone number.");
       return;
     }
-    store.recordOptOut({
+    const saved = await store.recordOptOut({
       phone_e164: optOutPhone,
       channel: optOutChannel,
       scope: "tenant",
       reason: optOutReason,
     });
+    if (!saved) return;
     toast.success(`Opt-out recorded for ${toE164(optOutPhone)}. Consents revoked.`);
     setOptOutDialogOpen(false);
     setOptOutPhone("");

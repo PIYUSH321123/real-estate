@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
-import { getCrmSessionContext, parseBudgetToPaise } from "@/lib/crm-db";
+import { handleAuthError, requireRole } from "@/lib/auth/guards";
+import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
+import { parseBudgetToPaise } from "@/lib/crm-db";
+import { toJsonSafe } from "@/lib/serialize";
 
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const ctx = await getCrmSessionContext();
-    if (!ctx) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+    const session = await requireRole(...CANONICAL_ROLES);
+    if (!hasPermission(session.role, "leads:edit")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const { id } = await params;
@@ -29,18 +32,41 @@ export async function PATCH(
     }
 
     const existing = await db.lead.findFirst({
-      where: { id, companyId: ctx.companyId },
+      where: { id, companyId: session.companyId },
     });
     if (!existing) {
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
 
-    const updated = await db.lead.update({
-      where: { id: existing.id },
+    const canViewAll =
+      hasPermission(session.role, "leads:view_all") ||
+      hasPermission(session.role, "leads:view_team");
+    if (!canViewAll) {
+      const isAssigned =
+        existing.assignedTherapistId === session.userId ||
+        (existing.assignedAgentName || "").toLowerCase().trim() ===
+          session.name.toLowerCase().trim();
+      if (!isAssigned) {
+        return NextResponse.json(
+          { error: "Forbidden: Staff may only update leads assigned to them." },
+          { status: 403 }
+        );
+      }
+    }
+
+    const updatedRes = await db.lead.updateMany({
+      where: { id: existing.id, companyId: session.companyId },
       data: {
         status: newStage,
         lostReason: lostReason ?? existing.lostReason,
       },
+    });
+    if (updatedRes.count !== 1) {
+      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    }
+    const updated = await db.lead.findFirst({
+      where: { id: existing.id, companyId: session.companyId },
+      select: { id: true, status: true, lostReason: true },
     });
 
     await db.leadActivity.create({
@@ -48,8 +74,8 @@ export async function PATCH(
         leadId: existing.id,
         type: "stage_change",
         title: `Moved to ${newStage}`,
-        description: `Lead moved from "${existing.status}" to "${newStage}" by ${ctx.userName}${lostReason ? ` (${lostReason})` : ""}${lostFeedback ? ` - Notes: ${lostFeedback}` : ""}.`,
-        operator: ctx.userName,
+        description: `Lead moved from "${existing.status}" to "${newStage}" by ${session.name}${lostReason ? ` (${lostReason})` : ""}${lostFeedback ? ` - Notes: ${lostFeedback}` : ""}.`,
+        operator: session.name,
       },
     });
 
@@ -60,23 +86,23 @@ export async function PATCH(
         channel: "system",
         content:
           newStage === "Lost"
-            ? `Deal marked as Lost by ${ctx.userName}. Reason: ${lostReason || "Unspecified"}`
-            : `Lead stage progressed from "${existing.status}" to "${newStage}" by ${ctx.userName}.`,
-        authorId: ctx.userId,
-        authorName: ctx.userName,
-        authorRole: ctx.userRole,
+            ? `Deal marked as Lost by ${session.name}. Reason: ${lostReason || "Unspecified"}`
+            : `Lead stage progressed from "${existing.status}" to "${newStage}" by ${session.name}.`,
+        authorId: session.userId,
+        authorName: session.name,
+        authorRole: session.role,
       },
     });
 
     await db.auditLog.create({
       data: {
-        companyId: ctx.companyId,
+        companyId: session.companyId,
         entityType: "lead",
         entityId: existing.id,
         action: "STAGE_CHANGE",
-        actorId: ctx.userId,
-        actorName: ctx.userName,
-        actorRole: ctx.userRole,
+        actorId: session.userId,
+        actorName: session.name,
+        actorRole: session.role,
         changes: {
           stage: { from: existing.status, to: newStage },
         },
@@ -85,7 +111,7 @@ export async function PATCH(
 
     if (newStage === "Booked / Won" || newStage === "Won" || newStage === "Booking") {
       const existingDeal = await db.deal.findFirst({
-        where: { companyId: ctx.companyId, leadId: existing.id },
+        where: { companyId: session.companyId, leadId: existing.id },
       });
       if (!existingDeal) {
         const dealPaise =
@@ -93,7 +119,7 @@ export async function PATCH(
         const brokeragePaise = (dealPaise * BigInt(2)) / BigInt(100);
         await db.deal.create({
           data: {
-            companyId: ctx.companyId,
+            companyId: session.companyId,
             leadId: existing.id,
             dealValuePaise: dealPaise,
             brokeragePaise,
@@ -102,7 +128,7 @@ export async function PATCH(
               : existing.locality || "Closed Property",
             locality: existing.locality || "",
             commissionRate: 2.0,
-            agentName: existing.assignedAgentName || ctx.userName,
+            agentName: existing.assignedAgentName || session.name,
             agentSplit: "₹0",
             status: "Pending",
           },
@@ -110,12 +136,16 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({
-      success: true,
-      lead: updated,
-      message: `Lead moved to ${newStage}`,
-    });
+    return NextResponse.json(
+      toJsonSafe({
+        success: true,
+        lead: updated,
+        message: `Lead moved to ${newStage}`,
+      })
+    );
   } catch (error) {
+    const authRes = handleAuthError(error);
+    if (authRes) return authRes;
     console.error("Failed to update lead stage:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

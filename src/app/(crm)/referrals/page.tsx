@@ -46,13 +46,15 @@ import { Referral } from "@/types/real-estate"
 import { toast } from "sonner"
 
 export default function ReferralsPage() {
-  const { referrals: dbReferrals, store } = useCrmStore()
+  const { referrals: storeReferrals, store } = useCrmStore()
   const activeAgent = useActiveAgent()
 
-  const [localReferrals, setLocalReferrals] = React.useState<Referral[]>([])
-  const referrals = React.useMemo(() => [...localReferrals, ...dbReferrals], [localReferrals, dbReferrals])
+  const [referrals, setReferrals] = React.useState<Referral[]>(storeReferrals)
+  const [isLoading, setIsLoading] = React.useState(true)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [selectedReferrerPayout, setSelectedReferrerPayout] = React.useState<Referral | null>(null)
+  const [isSubmitting, setIsSubmitting] = React.useState(false)
 
   // Form states
   const [referrerName, setReferrerName] = React.useState("")
@@ -60,66 +62,76 @@ export default function ReferralsPage() {
   const [mobile, setMobile] = React.useState("")
   const [rewardAmount, setRewardAmount] = React.useState("")
 
-  // Statistics
+  React.useEffect(() => {
+    let active = true
+    fetch("/api/referrals?limit=100", { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "Failed to load referrals")
+        if (active && Array.isArray(data.referrals)) {
+          store.referrals = data.referrals
+          setReferrals(data.referrals)
+          setLoadError(null)
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : "Failed to load referrals")
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [store])
+
+  React.useEffect(() => {
+    setReferrals(storeReferrals)
+  }, [storeReferrals])
+
+  // Statistics computed from DB records
   const totalReferredLeads = referrals.reduce((sum, r) => sum + r.leadsSent, 0)
   const totalClosedDeals = referrals.reduce((sum, r) => sum + r.closedDeals, 0)
+  const conversionPct =
+    totalReferredLeads > 0 ? Math.round((totalClosedDeals / totalReferredLeads) * 100) : 0
   const totalRewardsDue = referrals
     .filter((r) => r.rewardStatus === "Due")
     .reduce((sum, r) => sum + (parseFloat(r.rewardAmount.replace(/[^0-9.]/g, "")) || 0), 0)
 
-  const handlePayReward = (referrer: Referral) => {
-    setLocalReferrals((prev) =>
-      prev.map((r) => (r.id === referrer.id ? { ...r, rewardStatus: "Paid" as const } : r))
-    )
-
-    store.addNotification({
-      userName: activeAgent.name || "Team",
-      type: "money",
-      title: "Referral Reward Settled",
-      message: `Dispatched payout of ${referrer.rewardAmount} to ${referrer.referrerName}.`,
-      linkUrl: `/referrals`,
-      isRead: false,
-      severity: "info",
-    })
+  const handlePayReward = async (referrer: Referral) => {
+    setIsSubmitting(true)
+    const ok = await store.payReferralReward(referrer.id)
+    setIsSubmitting(false)
+    if (!ok) return
 
     setSelectedReferrerPayout(null)
-
     toast.success("Reward Payout Dispatched", {
-      description: `Dispatched ${referrer.rewardAmount} to ${referrer.referrerName}.`,
+      description: `Marked ${referrer.rewardAmount} payout settled for ${referrer.referrerName}.`,
     })
   }
 
-  const handleAddReferrerSubmit = (e: React.FormEvent) => {
+  const handleAddReferrerSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!referrerName) return
+    if (!referrerName.trim()) return
 
-    const newRef: Referral = {
-      id: `ref-${Date.now()}`,
-      referrerName,
+    setIsSubmitting(true)
+    const created = await store.createReferral({
+      referrerName: referrerName.trim(),
       relation,
-      leadsSent: 0,
-      closedDeals: 0,
       rewardAmount: rewardAmount || "₹0",
       rewardStatus: "No reward yet",
-    }
-
-    setLocalReferrals([newRef, ...localReferrals])
-
-    store.addNotification({
-      userName: activeAgent.name || "Team",
-      type: "lead",
-      title: "New Referrer Enrolled",
-      message: `${referrerName} enrolled with dedicated referral tracking link.`,
-      linkUrl: `/referrals`,
-      isRead: false,
-      severity: "info",
     })
+    setIsSubmitting(false)
+    if (!created) return
 
     setReferrerName("")
+    setRewardAmount("")
     setDialogOpen(false)
 
     toast.success("Referrer Enrolled & Link Created", {
-      description: `Generated unique referral link for ${referrerName}.`,
+      description: `Generated unique referral link for ${created.referrerName}.`,
     })
   }
 
@@ -146,7 +158,9 @@ export default function ReferralsPage() {
             <span className="text-xs font-semibold uppercase tracking-wider text-[#0F766E] bg-[#E3F2EF] px-2.5 py-0.5 rounded-full">
               Advocate Network
             </span>
-            <span className="text-xs text-[#5B6B65]">· 30% Closure Conversion</span>
+            <span className="text-xs text-[#5B6B65]">
+              · {isLoading ? "Loading..." : loadError ? "Sync error" : `${conversionPct}% Closure Conversion`}
+            </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C] mt-1">
             Client &amp; Society Referrals
@@ -436,10 +450,11 @@ export default function ReferralsPage() {
           <div className="mt-6 pt-3 border-t border-[#EEF1EF]">
             <Button
               type="button"
-              onClick={() => {
+              disabled={isSubmitting || isLoading}
+              onClick={async () => {
                 const dueItem = referrals.find((r) => r.rewardStatus === "Due")
                 if (dueItem) {
-                  handlePayReward(dueItem)
+                  await handlePayReward(dueItem)
                 } else {
                   toast.info("All pending rewards are already settled!")
                 }

@@ -1,6 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
+import { hasPermission, maskPhoneNumber } from "@/lib/auth/rbac";
+import {
+  assertLeadInCompany,
+  handleTenantGuardError,
+  requireAnyPermission,
+  scopeByOwnership,
+} from "@/lib/tenant-guard";
+
+const CreateLoanSchema = z
+  .object({
+    leadId: z.string().min(1).max(64).optional(),
+    clientName: z.string().max(120).optional(),
+    propertyTitle: z.string().max(200).optional(),
+    loanAmount: z.string().min(1, "loanAmount is required").max(64),
+    bankPartner: z.string().min(1, "bankPartner is required").max(120),
+    interestRate: z.number().min(0).max(50).optional().default(8.5),
+    tenureYears: z.number().int().min(1).max(40).optional().default(20),
+    emiDisplay: z.string().max(64).optional(),
+    stage: z.string().max(64).optional().default("Docs Collected"),
+    notes: z.string().max(2000).optional(),
+  })
+  .strict();
+
+const PatchLoanSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    stage: z.string().min(1).max(64),
+  })
+  .strict();
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,20 +38,26 @@ export async function GET(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["deals:view_all", "deals:view_team", "deals:view_own"]);
 
     const { searchParams } = new URL(req.url);
     const leadId = searchParams.get("leadId");
 
+    const loanWhere = scopeByOwnership(
+      ctx,
+      { companyId: ctx.companyId },
+      { viewAllPermissions: ["deals:view_all", "deals:view_team"], ownerNameField: "agentName" }
+    );
+
     const [loans, lead] = await Promise.all([
       db.loanApplication.findMany({
-        where: { companyId: ctx.companyId },
+        where: loanWhere,
         orderBy: { createdAt: "desc" },
       }),
-      leadId
-        ? db.lead.findFirst({ where: { id: leadId, companyId: ctx.companyId } })
-        : Promise.resolve(null),
+      leadId ? assertLeadInCompany(leadId, ctx.companyId) : Promise.resolve(null),
     ]);
 
+    const canViewFullPhone = hasPermission(ctx.userRole, "phone:view_full");
     return NextResponse.json({
       success: true,
       loans: loans.map((l) => ({
@@ -49,7 +85,7 @@ export async function GET(req: NextRequest) {
         ? {
             id: lead.id,
             name: lead.name,
-            mobile: lead.mobile,
+            mobile: canViewFullPhone ? lead.mobile : maskPhoneNumber(lead.mobile),
             budgetDisplay: lead.budgetDisplay,
             bhk: lead.bhk,
             locality: lead.locality,
@@ -57,6 +93,8 @@ export async function GET(req: NextRequest) {
         : null,
     });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to fetch loan applications:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch loan applications" },
@@ -71,48 +109,47 @@ export async function POST(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["deals:create", "deals:view_all", "deals:view_own"]);
 
-    const body = await req.json();
+    const rawBody = await req.json();
+    const parsed = CreateLoanSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
     const {
       leadId,
       clientName,
       propertyTitle,
       loanAmount,
       bankPartner,
-      interestRate = 8.5,
-      tenureYears = 20,
+      interestRate,
+      tenureYears,
       emiDisplay,
-      stage = "Docs Collected",
+      stage,
       notes,
-    } = body;
+    } = parsed.data;
 
-    if (!loanAmount || !bankPartner) {
-      return NextResponse.json(
-        { success: false, error: "loanAmount and bankPartner are required" },
-        { status: 400 }
-      );
-    }
-
-    const lead = leadId
-      ? await db.lead.findFirst({ where: { id: String(leadId), companyId: ctx.companyId } })
-      : null;
-
-    const resolvedClientName = String(clientName || lead?.name || "Client");
+    const lead = leadId ? await assertLeadInCompany(leadId, ctx.companyId) : null;
+    const resolvedClientName = clientName || lead?.name || "Client";
 
     const created = await db.loanApplication.create({
       data: {
         companyId: ctx.companyId,
         leadId: lead?.id || null,
         clientName: resolvedClientName,
-        propertyTitle: propertyTitle ? String(propertyTitle) : null,
-        bankName: String(bankPartner),
-        loanAmount: String(loanAmount),
-        interestRate: Number(interestRate),
-        tenureYears: Number(tenureYears),
-        emiDisplay: emiDisplay ? String(emiDisplay) : null,
-        stage: String(stage),
+        propertyTitle: propertyTitle || null,
+        bankName: bankPartner,
+        loanAmount,
+        interestRate,
+        tenureYears,
+        emiDisplay: emiDisplay || null,
+        stage,
         agentName: ctx.userName,
-        notes: notes ? String(notes) : null,
+        notes: notes || null,
       },
     });
 
@@ -131,6 +168,7 @@ export async function POST(req: NextRequest) {
     await db.notification.create({
       data: {
         companyId: ctx.companyId,
+        userId: ctx.userId,
         userName: ctx.userName,
         type: "money",
         title: "Loan Application Logged",
@@ -142,6 +180,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, loan: created }, { status: 201 });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to create loan application:", error);
     return NextResponse.json(
       { success: false, error: "Failed to log loan application" },
@@ -156,17 +196,29 @@ export async function PATCH(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
-    const body = await req.json();
-    const { id, stage } = body;
-    if (!id || !stage) {
-      return NextResponse.json({ error: "id and stage are required" }, { status: 400 });
+    requireAnyPermission(ctx, ["deals:edit", "deals:create"]);
+
+    const rawBody = await req.json();
+    const parsed = PatchLoanSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Validation failed", details: parsed.error.flatten() },
+        { status: 400 }
+      );
     }
-    await db.loanApplication.updateMany({
-      where: { id: String(id), companyId: ctx.companyId },
-      data: { stage: String(stage) },
+
+    const { id, stage } = parsed.data;
+    const updated = await db.loanApplication.updateMany({
+      where: { id, companyId: ctx.companyId },
+      data: { stage },
     });
+    if (updated.count === 0) {
+      return NextResponse.json({ error: "Loan application not found" }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to update loan stage:", error);
     return NextResponse.json({ error: "Failed to update loan" }, { status: 500 });
   }

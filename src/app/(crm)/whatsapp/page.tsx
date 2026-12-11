@@ -144,7 +144,7 @@ export default function WhatsAppBusinessHubPage() {
   }, [whatsappMessages, localMessages, currentLead?.id, selectedLeadId])
 
   // Send Message Action
-  const handleSendMessage = (customText?: string, attachment?: ChatMessage["attachmentData"], attachType?: ChatMessage["attachmentType"]) => {
+  const handleSendMessage = async (customText?: string, attachment?: ChatMessage["attachmentData"], attachType?: ChatMessage["attachmentType"]) => {
     const textToSend = customText || inputText
     if (!textToSend.trim() && !attachment) return
 
@@ -154,7 +154,7 @@ export default function WhatsAppBusinessHubPage() {
         channel: "whatsapp",
         purpose: "service",
         phoneNumber: currentLead.mobile,
-        tenantId: "tenant-demo",
+        tenantId: store.currentUser?.companyId || "workspace",
         leadId: currentLead.id,
       })
 
@@ -167,8 +167,10 @@ export default function WhatsAppBusinessHubPage() {
     }
 
     const now = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    const activeThreadId = currentLead?.id || selectedLeadId
+    const msgId = `m-${Date.now()}`
     const newMsg: ChatMessage = {
-      id: `m-${Date.now()}`,
+      id: msgId,
       sender: "agent",
       text: textToSend,
       time: now,
@@ -179,36 +181,45 @@ export default function WhatsAppBusinessHubPage() {
 
     setLocalMessages((prev) => ({
       ...prev,
-      [currentLead?.id || selectedLeadId]: [...(prev[currentLead?.id || selectedLeadId] || []), newMsg],
+      [activeThreadId]: [...(prev[activeThreadId] || []), newMsg],
     }))
 
-    fetch("/api/whatsapp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        leadId: currentLead?.id || selectedLeadId,
-        phone: currentLead?.mobile,
-        contactName: currentLead?.name,
-        message: textToSend,
-        attachmentType: attachType,
-        attachmentTitle: attachment?.title,
-      }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
-
-    store.addActivity({
-      leadId: currentLead?.id || selectedLeadId,
-      type: "whatsapp",
-      title: "WhatsApp Message Sent",
-      description: textToSend.slice(0, 100),
-      createdByName: activeAgent.name || "User",
-    })
-
-    setInputText("")
-    toast.success("WhatsApp Message Delivered", {
-      description: `Sent to ${currentLead?.name} (${currentLead?.mobile}).`,
-    })
+    try {
+      const res = await fetch("/api/whatsapp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: activeThreadId,
+          phone: currentLead?.mobile,
+          contactName: currentLead?.name,
+          message: textToSend,
+          attachmentType: attachType,
+          attachmentTitle: attachment?.title,
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setLocalMessages((prev) => ({
+          ...prev,
+          [activeThreadId]: (prev[activeThreadId] || []).filter((m) => m.id !== msgId),
+        }))
+        toast.error("Failed to send WhatsApp message", {
+          description: payload.error || "Please verify opt-in/compliance status.",
+        })
+        return
+      }
+      await store.syncFromServer(true)
+      setInputText("")
+      toast.success("WhatsApp Message Delivered", {
+        description: `Sent to ${currentLead?.name} (${currentLead?.mobile}).`,
+      })
+    } catch {
+      setLocalMessages((prev) => ({
+        ...prev,
+        [activeThreadId]: (prev[activeThreadId] || []).filter((m) => m.id !== msgId),
+      }))
+      toast.error("Network error sending WhatsApp message")
+    }
   }
 
   // Quick Template Inserter
@@ -255,17 +266,12 @@ export default function WhatsAppBusinessHubPage() {
   }
 
   // Quick Stage Advance
-  const handleAdvanceStage = (newStage: LeadStage) => {
+  const handleAdvanceStage = async (newStage: LeadStage) => {
     if (!currentLead) return
-    store.updateLeadStatus(currentLead.id, newStage)
-    store.addActivity({
-      leadId: currentLead.id,
-      type: "stage_change",
-      title: `Pipeline Stage Updated to ${newStage}`,
-      description: `Lead advanced to ${newStage} from WhatsApp Workspace.`,
-      createdByName: activeAgent.name || "User",
-    })
-    toast.success(`Stage Advanced to ${newStage}`)
+    const res = await store.moveLeadStage(currentLead.id, newStage, activeAgent.name || "User")
+    if (res.success) {
+      toast.success(`Stage Advanced to ${newStage}`)
+    }
   }
 
   return (

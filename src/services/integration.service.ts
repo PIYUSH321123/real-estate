@@ -1,5 +1,5 @@
 import db from "@/lib/db";
-import { ensureCompanyExists } from "@/services/company.service";
+import { encryptSecret } from "@/lib/crypto";
 import { IntegrationProvider } from "@/generated/prisma/index";
 
 const PROVIDER_MAP: Record<string, IntegrationProvider> = {
@@ -18,36 +18,43 @@ const DB_PROVIDER_MAP: Record<IntegrationProvider, string> = {
 };
 
 /**
- * Fetches all integrations for a company slug.
+ * Fetches all integrations strictly scoped to `companyId`.
+ * Never returns stored access tokens or secrets.
  */
-export async function getIntegrations(companySlug: string) {
-  const company = await ensureCompanyExists(companySlug);
-
+export async function getIntegrationsByCompanyId(companyId: string) {
   const dbIntegrations = await db.integration.findMany({
-    where: { companyId: company.id },
+    where: { companyId },
+    select: {
+      id: true,
+      provider: true,
+      isEnabled: true,
+      config: true,
+    },
   });
 
   return dbIntegrations.map((integration) => {
-    const config = (integration.config as any) || {};
+    const config = (integration.config as Record<string, unknown>) || {};
     const providerId = DB_PROVIDER_MAP[integration.provider] || integration.provider.toLowerCase();
 
     return {
       id: providerId,
-      accountId: config.accountId || "",
-      accountName: config.accountName || "",
-      connectedAt: config.connectedAt || new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
+      accountId: typeof config.accountId === "string" ? config.accountId : "",
+      accountName: typeof config.accountName === "string" ? config.accountName : "",
+      connectedAt:
+        typeof config.connectedAt === "string"
+          ? config.connectedAt
+          : new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
       syncEnabled: integration.isEnabled,
-      leadsSyncedCount: config.leadsSyncedCount || 0,
-      spendTracked: config.spendTracked || "₹0",
+      leadsSyncedCount: typeof config.leadsSyncedCount === "number" ? config.leadsSyncedCount : 0,
+      spendTracked: typeof config.spendTracked === "string" ? config.spendTracked : "₹0",
     };
   });
 }
 
 /**
- * Disconnects an integration for a company.
+ * Disconnects an integration strictly scoped to `companyId`.
  */
-export async function disconnectIntegration(companySlug: string, providerId: string) {
-  const company = await ensureCompanyExists(companySlug);
+export async function disconnectIntegrationByCompanyId(companyId: string, providerId: string) {
   const provider = PROVIDER_MAP[providerId];
 
   if (!provider) {
@@ -56,57 +63,63 @@ export async function disconnectIntegration(companySlug: string, providerId: str
 
   await db.integration.deleteMany({
     where: {
-      companyId: company.id,
+      companyId,
       provider,
     },
   });
 }
 
 /**
- * Toggles sync status for an integration.
+ * Toggles sync status for an integration strictly scoped to `companyId`.
  */
-export async function toggleIntegrationSync(companySlug: string, providerId: string, isEnabled: boolean) {
-  const company = await ensureCompanyExists(companySlug);
+export async function toggleIntegrationSyncByCompanyId(
+  companyId: string,
+  providerId: string,
+  isEnabled: boolean
+) {
   const provider = PROVIDER_MAP[providerId];
 
   if (!provider) {
     throw new Error(`Invalid integration provider: ${providerId}`);
   }
 
-  const integration = await db.integration.findFirst({
+  const updated = await db.integration.updateMany({
     where: {
-      companyId: company.id,
+      companyId,
       provider,
     },
-  });
-
-  if (!integration) {
-    throw new Error("Integration not found to toggle sync.");
-  }
-
-  await db.integration.update({
-    where: { id: integration.id },
     data: { isEnabled },
   });
+
+  if (updated.count === 0) {
+    throw new Error("Integration not found to toggle sync.");
+  }
 }
 
 /**
- * Saves mock Google / YouTube integration config.
+ * Saves mock Google / YouTube integration config in non-production environments only.
  */
-export async function saveMockIntegration(
-  companySlug: string,
+export async function saveMockIntegrationByCompanyId(
+  companyId: string,
   providerId: string,
   accountName: string,
   accountId: string
 ) {
-  const company = await ensureCompanyExists(companySlug);
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Mock integrations are disabled in production.");
+  }
+
   const provider = PROVIDER_MAP[providerId];
 
   if (!provider) {
     throw new Error(`Invalid integration provider: ${providerId}`);
   }
 
-  const connectedAt = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const connectedAt = new Date().toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
   const spendTracked = providerId === "google" ? "₹24,800" : "₹4,200";
 
   const config = {
@@ -122,14 +135,15 @@ export async function saveMockIntegration(
 
   const existing = await db.integration.findFirst({
     where: {
-      companyId: company.id,
+      companyId,
       provider,
     },
+    select: { id: true },
   });
 
   if (existing) {
-    await db.integration.update({
-      where: { id: existing.id },
+    await db.integration.updateMany({
+      where: { id: existing.id, companyId },
       data: {
         name,
         isEnabled: true,
@@ -139,7 +153,7 @@ export async function saveMockIntegration(
   } else {
     await db.integration.create({
       data: {
-        companyId: company.id,
+        companyId,
         provider,
         name,
         isEnabled: true,
@@ -161,68 +175,92 @@ export async function saveMockIntegration(
 
 /**
  * Handles Meta Ads OAuth callback token exchange and saving into database.
+ * Strictly scopes by verified `companyId` from HMAC-signed state.
+ * Rejects mock codes/fallbacks in production.
  */
 export async function handleMetaOAuthCallback(input: {
+  companyId: string;
   companySlug: string;
   code: string;
   origin: string;
 }) {
-  const { companySlug, code, origin } = input;
+  const { companyId, companySlug, code, origin } = input;
   const normalizedSlug = companySlug.toLowerCase().trim();
 
-  const clientId = process.env.META_CLIENT_ID;
-  const clientSecret = process.env.META_CLIENT_SECRET;
-  const redirectUri = process.env.META_REDIRECT_URI || `${origin}/api/integrations/meta/callback`;
+  const clientId = process.env.META_CLIENT_ID?.trim();
+  const clientSecret = process.env.META_CLIENT_SECRET?.trim();
+  const redirectUri =
+    process.env.META_REDIRECT_URI?.trim() || `${origin}/api/integrations/meta/callback`;
 
   let accessToken = "";
-  let accountName = "Simulated Meta Ads Account";
-  let accountId = "ACT-920193481";
+  let accountName = "Meta Ads Account";
+  let accountId = "ACT-000000";
 
-  if (clientId && clientSecret && !code.startsWith("mock_")) {
-    const tokenUrl = `https://graph.facebook.com/v18.0/oauth/access_token?client_id=${clientId}&redirect_uri=${encodeURIComponent(
-      redirectUri
-    )}&client_secret=${clientSecret}&code=${code}`;
+  if (code.startsWith("mock_")) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Simulated OAuth codes are rejected in production.");
+    }
+    accessToken = `mock_fb_access_token_${Math.random().toString(36).substring(2, 10)}`;
+    accountName = `Simulated Meta Ads (${normalizedSlug})`;
+    accountId = "ACT-920193481";
+  } else {
+    if (!clientId || !clientSecret) {
+      throw new Error("Meta OAuth credentials are not configured.");
+    }
 
-    const tokenResponse = await fetch(tokenUrl);
+    const tokenParams = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      client_secret: clientSecret,
+      code,
+    });
+    const tokenResponse = await fetch(
+      `https://graph.facebook.com/v18.0/oauth/access_token?${tokenParams.toString()}`
+    );
     const tokenData = await tokenResponse.json();
 
     if (!tokenResponse.ok || !tokenData.access_token) {
       throw new Error("Meta OAuth token exchange failed");
     }
 
-    accessToken = tokenData.access_token;
+    accessToken = String(tokenData.access_token);
 
     try {
       const meResponse = await fetch(
-        `https://graph.facebook.com/v18.0/me?fields=name,id&access_token=${accessToken}`
+        `https://graph.facebook.com/v18.0/me?fields=name,id&access_token=${encodeURIComponent(
+          accessToken
+        )}`
       );
       const meData = await meResponse.json();
       if (meResponse.ok && meData.name) {
         accountName = `${meData.name} Page (FB-ID: ${meData.id})`;
         accountId = `ACT-${meData.id}`;
       }
-    } catch (meError) {
-      console.warn("Failed to fetch custom Meta profile details, using defaults:", meError);
-    }
-  } else {
-    accessToken = `mock_fb_access_token_${Math.random().toString(36).substring(2, 10)}`;
-    if (normalizedSlug === "stark") {
-      accountName = "Stark Wellness Page (FB-Page ID: 918239)";
-    } else if (normalizedSlug === "wayne") {
-      accountName = "Wayne Rehab Channel Ads (CH-ID: YT-9201384)";
-    } else {
-      accountName = "YogaPlus Main Ads Account (CID: 481-923-1029)";
+    } catch {
+      console.warn("Failed to fetch custom Meta profile details, using defaults.");
     }
   }
 
-  const company = await ensureCompanyExists(normalizedSlug);
+  const company = await db.company.findUnique({
+    where: { id: companyId },
+    select: { id: true },
+  });
+  if (!company) {
+    throw new Error("Company not found.");
+  }
+
+  const encryptedAccessToken = encryptSecret(accessToken);
 
   const config = {
-    accessToken,
+    encryptedAccessToken,
     accountName,
     accountId,
-    connectedAt: new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }),
-    spendTracked: "₹18,450",
+    connectedAt: new Date().toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }),
+    spendTracked: "₹0",
     leadsSyncedCount: 0,
   };
 
@@ -231,11 +269,12 @@ export async function handleMetaOAuthCallback(input: {
       companyId: company.id,
       provider: IntegrationProvider.META,
     },
+    select: { id: true },
   });
 
   if (existingIntegration) {
-    await db.integration.update({
-      where: { id: existingIntegration.id },
+    await db.integration.updateMany({
+      where: { id: existingIntegration.id, companyId: company.id },
       data: {
         isEnabled: true,
         name: "Meta Ads Lead Sync",

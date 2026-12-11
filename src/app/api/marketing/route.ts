@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
+import { handleTenantGuardError, requirePermission } from "@/lib/tenant-guard";
 
 export async function GET(req: NextRequest) {
   try {
@@ -8,6 +9,7 @@ export async function GET(req: NextRequest) {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requirePermission(ctx, "campaigns:view");
 
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status");
@@ -15,6 +17,7 @@ export async function GET(req: NextRequest) {
     let rows = await db.campaign.findMany({
       where: { companyId: ctx.companyId },
       orderBy: { createdAt: "desc" },
+      take: 100,
     });
 
     if (status) {
@@ -57,6 +60,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to fetch campaigns:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch marketing campaigns" },
@@ -105,6 +110,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, campaign: created }, { status: 201 });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to create campaign:", error);
     return NextResponse.json(
       { success: false, error: "Failed to create campaign" },

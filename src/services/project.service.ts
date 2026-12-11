@@ -213,7 +213,7 @@ export async function createProject(input: CreateProjectInput) {
         name: trimmedLeadName,
         email: trimmedEmail,
         password: hashedPassword,
-        role: "COMPANY_ADMIN",
+        role: "ADMIN",
       },
     });
 

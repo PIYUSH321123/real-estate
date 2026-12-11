@@ -1,6 +1,17 @@
+import { z } from "zod";
 import db from "@/lib/db";
 import { hashPassword } from "@/lib/auth-server";
+import { CANONICAL_ROLES } from "@/lib/auth/rbac";
 import { UserRole } from "@/generated/prisma/index";
+
+const CanonicalRoleSchema = z.enum(CANONICAL_ROLES);
+const AdminCreatableRoleSchema = z.enum([
+  "SALES_MANAGER",
+  "SALES_AGENT",
+  "TELECALLER",
+  "MARKETING",
+  "CHANNEL_PARTNER",
+]);
 
 export interface CreateStaffInput {
   name: string;
@@ -11,102 +22,143 @@ export interface CreateStaffInput {
   address?: string | null;
 }
 
+const STAFF_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  branchId: true,
+  address: true,
+  createdAt: true,
+} as const;
+
 /**
- * Retrieves all staff members belonging to a company.
+ * Retrieves all staff members belonging to a company by companyId.
+ */
+export async function getStaffMembersByCompanyId(companyId: string) {
+  return await db.user.findMany({
+    where: { companyId },
+    select: STAFF_SELECT,
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+/**
+ * Retrieves all staff members belonging to a company by slug (SUPER_ADMIN use).
  */
 export async function getStaffMembersByCompanySlug(companySlug: string) {
   const normalizedSlug = companySlug.toLowerCase().trim();
   const company = await db.company.findUnique({
     where: { slug: normalizedSlug },
+    select: { id: true },
   });
 
   if (!company) {
-    const error: any = new Error("Company not found.");
+    const error = new Error("Company not found.") as Error & { statusCode?: number };
     error.statusCode = 404;
     throw error;
   }
 
-  const staffMembers = await db.user.findMany({
-    where: { companyId: company.id },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      branchId: true,
-      address: true,
-      createdAt: true,
-    },
-    orderBy: { createdAt: "desc" },
-  });
-
-  return staffMembers;
+  return await getStaffMembersByCompanyId(company.id);
 }
 
 /**
- * Creates a new staff member within a company.
+ * Creates a new staff member within a verified companyId.
+ * Enforces strict role creation allowlist using canonical RBAC roles:
+ * - ADMIN may create non-admin canonical roles (SALES_MANAGER, SALES_AGENT, TELECALLER, MARKETING, CHANNEL_PARTNER)
+ * - SUPER_ADMIN may create any of the 6 canonical roles (including ADMIN)
+ * - Nobody may create SUPER_ADMIN or legacy/unknown roles through the API
  */
-export async function createStaffMember(companySlug: string, input: CreateStaffInput) {
+export async function createStaffMemberForCompany(
+  companyId: string,
+  input: CreateStaffInput,
+  actorRole: "SUPER_ADMIN" | "ADMIN"
+) {
   const { name, email, password, role, branchId, address } = input;
 
-  if (!companySlug || !name || !email || !password) {
-    const error: any = new Error("Missing required fields (companySlug, name, email, password).");
+  if (!companyId || !name || !email || !password) {
+    const error = new Error("Missing required fields (name, email, password).") as Error & {
+      statusCode?: number;
+    };
     error.statusCode = 400;
     throw error;
   }
 
-  const normalizedSlug = companySlug.toLowerCase().trim();
   const normalizedEmail = email.toLowerCase().trim();
 
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    const error: any = new Error("Company not found.");
-    error.statusCode = 404;
+  const requestedRole = role || "SALES_AGENT";
+  if (requestedRole === "SUPER_ADMIN") {
+    const error = new Error("Forbidden: Cannot create SUPER_ADMIN through the API.") as Error & {
+      statusCode?: number;
+    };
+    error.statusCode = 403;
     throw error;
+  }
+
+  let userRole: UserRole;
+  if (actorRole === "SUPER_ADMIN") {
+    const parsed = CanonicalRoleSchema.safeParse(requestedRole);
+    if (!parsed.success) {
+      const error = new Error("Forbidden: Invalid role requested.") as Error & {
+        statusCode?: number;
+      };
+      error.statusCode = 403;
+      throw error;
+    }
+    userRole = parsed.data as unknown as UserRole;
+  } else {
+    const parsed = AdminCreatableRoleSchema.safeParse(requestedRole);
+    if (!parsed.success) {
+      const error = new Error(
+        "Forbidden: Admins can only create non-admin canonical CRM roles."
+      ) as Error & {
+        statusCode?: number;
+      };
+      error.statusCode = 403;
+      throw error;
+    }
+    userRole = parsed.data as unknown as UserRole;
+  }
+
+  if (branchId) {
+    const branch = await db.branch.findFirst({
+      where: { id: branchId, companyId },
+      select: { id: true },
+    });
+    if (!branch) {
+      const error = new Error("Branch not found in this company.") as Error & {
+        statusCode?: number;
+      };
+      error.statusCode = 400;
+      throw error;
+    }
   }
 
   const existingUser = await db.user.findUnique({
     where: { email: normalizedEmail },
+    select: { id: true },
   });
 
   if (existingUser) {
-    const error: any = new Error("A user with this email already exists.");
+    const error = new Error("A user with this email already exists.") as Error & {
+      statusCode?: number;
+    };
     error.statusCode = 400;
     throw error;
   }
 
   const hashedPassword = await hashPassword(password);
 
-  let userRole: UserRole = UserRole.STAFF;
-  if (role === "COMPANY_ADMIN") {
-    userRole = UserRole.COMPANY_ADMIN;
-  } else if (role === "SUPER_ADMIN") {
-    userRole = UserRole.SUPER_ADMIN;
-  }
-
-  const newStaff = await db.user.create({
+  return await db.user.create({
     data: {
-      companyId: company.id,
-      name,
+      companyId,
+      name: name.trim(),
       email: normalizedEmail,
       password: hashedPassword,
       role: userRole,
       branchId: branchId || null,
       address: address || null,
     },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      branchId: true,
-      address: true,
-      createdAt: true,
-    },
+    select: STAFF_SELECT,
   });
-
-  return newStaff;
 }

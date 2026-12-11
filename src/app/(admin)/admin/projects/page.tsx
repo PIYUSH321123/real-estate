@@ -1,15 +1,22 @@
 import * as React from "react"
+import { redirect } from "next/navigation"
 import { DataTable } from "./data-table"
 import { columns } from "./columns"
-import { mockProjects } from "./data"
 import { Card, CardHeader, CardDescription, CardContent } from "@/components/ui/card"
 import { Briefcase, Activity, Landmark, ShieldCheck } from "lucide-react"
-import db from "@/lib/db"
 import { CreateProjectDialog } from "./create-project-dialog"
+import { getAdminSession } from "@/lib/auth-server"
 
 import { getAllProjectsWithDetails } from "@/services/project.service"
 
+export const dynamic = "force-dynamic"
+
 export default async function ProjectsPage() {
+    const adminSession = await getAdminSession()
+    if (!adminSession || adminSession.role !== "SUPER_ADMIN") {
+        redirect("/admin/login")
+    }
+
     // 1. Fetch dynamically created projects from database via service
     const allProjects = await getAllProjectsWithDetails();
 

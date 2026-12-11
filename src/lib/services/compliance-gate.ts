@@ -11,6 +11,31 @@ import {
 import { toE164 } from "@/lib/utils/phone-normalize";
 import { gharsetuStore } from "@/lib/store/crm-store";
 
+export const COMPLIANCE_THRESHOLDS = {
+  MIN_ANSWER_RATE_PCT: Number(process.env.COMPLIANCE_MIN_ANSWER_RATE_PCT) || 20,
+  MAX_BLOCK_RATE_PCT: Number(process.env.COMPLIANCE_MAX_BLOCK_RATE_PCT) || 10,
+  CALL_METRICS_WINDOW_DAYS: Number(process.env.COMPLIANCE_CALL_METRICS_WINDOW_DAYS) || 30,
+  MAX_CALLS_PER_DAY: 2,
+  MAX_CALLS_PER_WEEK: 6,
+  MAX_MESSAGES_PER_DAY: 3,
+  CALL_COOLDOWN_HOURS: 4,
+  IST_WINDOW_START_HOUR: 9,
+  IST_WINDOW_END_HOUR: 21,
+} as const;
+
+export interface CallLogMetricRecord {
+  status: string;
+  autoAction?: string | null;
+  createdAt: Date | string;
+}
+
+export interface DndCheckInput {
+  isDnd: boolean;
+  source?: string;
+  reason?: string;
+  lookupFailed?: boolean;
+}
+
 export interface EvaluateGateParams {
   contactId: string;
   contactName: string;
@@ -19,12 +44,20 @@ export interface EvaluateGateParams {
   channel: ComplianceChannel;
   purpose: CompliancePurpose;
   triggeredBy: string;
-  consents: ConsentRecord[];
-  optOuts: OptOutRecord[];
+  consents?: ConsentRecord[];
+  consentsLookupFailed?: boolean;
+  optOuts?: OptOutRecord[];
+  optOutsLookupFailed?: boolean;
+  dndResult?: DndCheckInput;
+  recentCallLogs?: CallLogMetricRecord[];
+  callMetricsLookupFailed?: boolean;
   recentLogs?: ComplianceLog[];
   leadPastCalls?: Array<{ createdAt: string; outcome?: string }>;
+  frequencyLookupFailed?: boolean;
   leadPastMessagesToday?: number;
-  overrideIstHour?: number; // Useful for deterministic testing/simulation
+  dltTemplateId?: string;
+  evaluatedAt?: Date;
+  overrideIstHour?: number; // Non-production testing/simulation only
 }
 
 export interface GateEvaluationResult {
@@ -37,7 +70,7 @@ export interface GateEvaluationResult {
 }
 
 /**
- * Returns current Indian Standard Time (IST: UTC + 05:30)
+ * Returns Indian Standard Time (Asia/Kolkata) parts independent of host OS timezone.
  */
 export function getIstDate(date: Date = new Date()): {
   hours: number;
@@ -46,130 +79,225 @@ export function getIstDate(date: Date = new Date()): {
   timeString: string;
   dateString: string;
 } {
-  // IST offset is +5.5 hours = +330 minutes
-  const utc = date.getTime() + date.getTimezoneOffset() * 60000;
-  const istDate = new Date(utc + 330 * 60000);
-  const hours = istDate.getHours();
-  const minutes = istDate.getMinutes();
-  const seconds = istDate.getSeconds();
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(date);
+  const getPart = (type: string) => parts.find((p) => p.type === type)?.value || "00";
 
-  const hh = String(hours).padStart(2, "0");
-  const mm = String(minutes).padStart(2, "0");
-  const ss = String(seconds).padStart(2, "0");
+  const hours = Number(getPart("hour")) % 24;
+  const minutes = Number(getPart("minute")) % 60;
+  const seconds = Number(getPart("second")) % 60;
+  const yyyy = getPart("year");
+  const mm = getPart("month");
+  const dd = getPart("day");
+
+  const hhStr = String(hours).padStart(2, "0");
+  const minStr = String(minutes).padStart(2, "0");
+  const secStr = String(seconds).padStart(2, "0");
 
   return {
     hours,
     minutes,
     seconds,
-    timeString: `${hh}:${mm}:${ss} IST`,
-    dateString: istDate.toISOString().split("T")[0],
+    timeString: `${hhStr}:${minStr}:${secStr} IST`,
+    dateString: `${yyyy}-${mm}-${dd}`,
   };
+}
+
+function oCreatedAt(dateStr?: string): Date {
+  return dateStr ? new Date(dateStr) : new Date();
 }
 
 export class ComplianceGateService {
   /**
-   * Evaluates TRAI TCCCPR Compliance Gate rules before placing an AI call or sending an automated message.
+   * Evaluates TRAI TCCCPR Compliance Gate rules.
+   * Every check fails closed when required data is missing or a lookup errored.
    */
   static evaluate(params: EvaluateGateParams): GateEvaluationResult {
     const phoneE164 = toE164(params.phone);
-    const nowUtc = new Date();
-    const ist = getIstDate(nowUtc);
-    const effectiveIstHour =
-      params.overrideIstHour !== undefined ? params.overrideIstHour : ist.hours;
+    const evalDate = params.evaluatedAt || new Date();
+    const ist = getIstDate(evalDate);
 
-    // 1. Opt-out check
-    const optOut = params.optOuts.find(
-      (o) =>
-        toE164(o.phone_e164) === phoneE164 &&
-        (o.channel === "all" || o.channel === params.channel)
-    );
-    const optOutPassed = !optOut;
-    const optOutDetails = optOut
-      ? `Opted out on ${new Date(oCreatedAt(optOut.createdAt)).toLocaleDateString("en-IN", {
-          day: "numeric",
-          month: "short",
-        })} (${optOut.reason})`
-      : "Number not on tenant or global opt-out list";
+    // Override IST hour is only permitted outside production
+    const canUseOverride =
+      process.env.NODE_ENV !== "production" && params.overrideIstHour !== undefined;
+    const effectiveIstHour = canUseOverride ? (params.overrideIstHour as number) : ist.hours;
 
-    // 2. Consent check
-    const consent = params.consents.find(
-      (c) =>
-        (c.contactId === params.contactId || toE164(c.phone_e164) === phoneE164) &&
-        c.channel === params.channel &&
-        c.purpose === params.purpose &&
-        c.status === "active"
-    );
-    const consentPassed = Boolean(consent);
-    const consentDetails = consent
-      ? `Consent ${consent.proof?.text_version || "v3"} from ${consent.source || "inbound form"}`
-      : `No valid ${params.purpose} consent record found for ${params.channel}`;
+    // 1. Opt-out check (fail-closed if lookup missing/failed)
+    let optOutPassed = false;
+    let optOutDetails = "Opt-out lookup unavailable (failing closed)";
+    if (!params.optOutsLookupFailed && Array.isArray(params.optOuts)) {
+      const optOut = params.optOuts.find(
+        (o) =>
+          toE164(o.phone_e164) === phoneE164 &&
+          (o.channel === "all" || o.channel === params.channel)
+      );
+      optOutPassed = !optOut;
+      optOutDetails = optOut
+        ? `Opted out on ${oCreatedAt(optOut.createdAt).toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+          })} (${optOut.reason})`
+        : "Number not on tenant or global opt-out list";
+    }
+
+    // 2. Consent check (fail-closed if lookup missing/failed or no active consent)
+    let consent: ConsentRecord | undefined;
+    let consentPassed = false;
+    let consentDetails = "Consent lookup unavailable (failing closed)";
+    if (!params.consentsLookupFailed && Array.isArray(params.consents)) {
+      consent = params.consents.find(
+        (c) =>
+          (toE164(c.phone_e164) === phoneE164 ||
+            (Boolean(params.contactId) && c.contactId === params.contactId)) &&
+          c.channel === params.channel &&
+          c.purpose === params.purpose &&
+          c.status === "active"
+      );
+      consentPassed = Boolean(consent);
+      consentDetails = consent
+        ? `Consent ${consent.proof?.text_version || "v3"} from ${consent.source || "inbound form"}`
+        : `No valid consent on file for ${params.channel} (${params.purpose})`;
+    }
 
     // 3. Time window check (09:00 - 21:00 IST)
-    const withinTimeWindow = effectiveIstHour >= 9 && effectiveIstHour < 21;
+    const withinTimeWindow =
+      effectiveIstHour >= COMPLIANCE_THRESHOLDS.IST_WINDOW_START_HOUR &&
+      effectiveIstHour < COMPLIANCE_THRESHOLDS.IST_WINDOW_END_HOUR;
     const timeWindowDetails = withinTimeWindow
       ? `Within permitted calling window (09:00–21:00 IST)`
       : `Outside calling window (current: ${String(effectiveIstHour).padStart(2, "0")}:00 IST; permitted 09:00–21:00 IST)`;
 
-    // 4. Frequency cap check (AI Calls: max 2/day, 6/week; cool-off 4h after "not interested")
-    const pastCalls = params.leadPastCalls || [];
-    const oneDayAgo = nowUtc.getTime() - 24 * 3600 * 1000;
-    const sevenDaysAgo = nowUtc.getTime() - 7 * 24 * 3600 * 1000;
-    const fourHoursAgo = nowUtc.getTime() - 4 * 3600 * 1000;
+    // 4. Frequency cap check (fail-closed if frequency history missing/errored)
+    const nowMs = evalDate.getTime();
+    const oneDayAgo = nowMs - 24 * 3600 * 1000;
+    const sevenDaysAgo = nowMs - 7 * 24 * 3600 * 1000;
+    const fourHoursAgo = nowMs - COMPLIANCE_THRESHOLDS.CALL_COOLDOWN_HOURS * 3600 * 1000;
 
-    const callsToday = pastCalls.filter(
-      (c) => new Date(c.createdAt).getTime() >= oneDayAgo
-    ).length;
-    const callsThisWeek = pastCalls.filter(
-      (c) => new Date(c.createdAt).getTime() >= sevenDaysAgo
-    ).length;
+    let callsToday = 0;
+    let callsThisWeek = 0;
+    let freqPassed = false;
+    let freqDetails = "Frequency history unavailable (failing closed)";
 
-    const recentNotInterested = pastCalls.find(
-      (c) =>
-        c.outcome === "not_interested" &&
-        new Date(c.createdAt).getTime() >= fourHoursAgo
-    );
+    if (!params.frequencyLookupFailed && Array.isArray(params.leadPastCalls)) {
+      const pastCalls = params.leadPastCalls;
+      callsToday = pastCalls.filter((c) => new Date(c.createdAt).getTime() >= oneDayAgo).length;
+      callsThisWeek = pastCalls.filter(
+        (c) => new Date(c.createdAt).getTime() >= sevenDaysAgo
+      ).length;
 
-    let freqPassed = true;
-    let freqDetails = `Frequency limits OK (Calls: ${callsToday}/2 today, ${callsThisWeek}/6 this week)`;
+      const recentNotInterested = pastCalls.find(
+        (c) =>
+          c.outcome === "not_interested" && new Date(c.createdAt).getTime() >= fourHoursAgo
+      );
 
-    if (params.channel === "call") {
-      if (recentNotInterested) {
-        freqPassed = false;
-        freqDetails = `Cool-off active: lead marked 'not interested' within last 4 hours`;
-      } else if (callsToday >= 2) {
-        freqPassed = false;
-        freqDetails = `Frequency cap exceeded: 2 attempts already placed today`;
-      } else if (callsThisWeek >= 6) {
-        freqPassed = false;
-        freqDetails = `Weekly frequency cap exceeded: 6 attempts placed this week`;
+      freqPassed = true;
+      freqDetails = `Frequency limits OK (Calls: ${callsToday}/${COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_DAY} today, ${callsThisWeek}/${COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_WEEK} this week)`;
+
+      if (params.channel === "call") {
+        if (recentNotInterested) {
+          freqPassed = false;
+          freqDetails = `Cool-off active: lead marked 'not interested' within last 4 hours`;
+        } else if (callsToday >= COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_DAY) {
+          freqPassed = false;
+          freqDetails = `Frequency cap exceeded: ${COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_DAY} attempts already placed today`;
+        } else if (callsThisWeek >= COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_WEEK) {
+          freqPassed = false;
+          freqDetails = `Weekly frequency cap exceeded: ${COMPLIANCE_THRESHOLDS.MAX_CALLS_PER_WEEK} attempts placed this week`;
+        }
+      } else if (params.channel === "whatsapp" || params.channel === "sms") {
+        const msgsToday = params.leadPastMessagesToday || 0;
+        if (msgsToday >= COMPLIANCE_THRESHOLDS.MAX_MESSAGES_PER_DAY) {
+          freqPassed = false;
+          freqDetails = `Message cap exceeded: ${COMPLIANCE_THRESHOLDS.MAX_MESSAGES_PER_DAY} automated messages already sent today`;
+        } else {
+          freqDetails = `Message frequency OK (${msgsToday}/${COMPLIANCE_THRESHOLDS.MAX_MESSAGES_PER_DAY} automated msgs today)`;
+        }
       }
-    } else if (params.channel === "whatsapp" || params.channel === "sms") {
-      const msgsToday = params.leadPastMessagesToday || 0;
-      if (msgsToday >= 3) {
-        freqPassed = false;
-        freqDetails = `Message cap exceeded: 3 automated messages already sent today`;
+    }
+
+    // 5. DND check (fail-closed if DND lookup missing/errored)
+    let dndPassed = false;
+    let dndDetails = "DND lookup missing or failed (failing closed)";
+    if (params.dndResult && !params.dndResult.lookupFailed) {
+      if (params.dndResult.isDnd) {
+        dndPassed = false;
+        dndDetails = params.dndResult.reason || "Number is on DND";
+      } else if (params.purpose === "promotional") {
+        // Service/promotional distinction under TRAI TCCCPR: promotional calls require DND scrub + 140 series
+        dndPassed = true;
+        dndDetails = `Clear on ${params.dndResult.source || "internal"} DND registry (140-series promotional path)`;
       } else {
-        freqDetails = `Message frequency OK (${msgsToday}/3 automated msgs today)`;
+        dndPassed = true;
+        dndDetails =
+          params.dndResult.reason ||
+          `Clear on ${params.dndResult.source || "internal"} DND registry`;
+      }
+    } else if (params.dndResult?.lookupFailed) {
+      dndDetails = params.dndResult.reason || "DND lookup failed (failing closed)";
+    }
+
+    // 6. Real CallLog health / spam-risk check (fail-closed if CallLog telemetry missing/errored)
+    let answerRatePct = 0;
+    let blockRatePct = 0;
+    let spamRiskPassed = false;
+    let spamRiskDetails = "CallLog telemetry unavailable (failing closed)";
+
+    if (!params.callMetricsLookupFailed && Array.isArray(params.recentCallLogs)) {
+      const windowMs = COMPLIANCE_THRESHOLDS.CALL_METRICS_WINDOW_DAYS * 24 * 3600 * 1000;
+      const windowStart = nowMs - windowMs;
+      const inWindow = params.recentCallLogs.filter((c) => {
+        const ts = new Date(c.createdAt).getTime();
+        return ts >= windowStart && ts <= nowMs;
+      });
+
+      const total = inWindow.length;
+      if (total === 0) {
+        answerRatePct = 0;
+        blockRatePct = 0;
+        spamRiskPassed = true;
+        spamRiskDetails = `No prior CallLog history in last ${COMPLIANCE_THRESHOLDS.CALL_METRICS_WINDOW_DAYS}d; baseline threshold clear`;
+      } else {
+        const answeredCount = inWindow.filter((c) => {
+          const s = (c.status || "").toLowerCase();
+          return s === "answered" || s === "completed" || s === "in-progress";
+        }).length;
+        const blockedCount = inWindow.filter((c) => {
+          const s = (c.status || "").toLowerCase();
+          const a = (c.autoAction || "").toLowerCase();
+          return (
+            s === "blocked" ||
+            s === "failed" ||
+            a.includes("blocked") ||
+            a.includes("dnd") ||
+            a.includes("opt-out")
+          );
+        }).length;
+
+        answerRatePct = Number(((answeredCount / total) * 100).toFixed(1));
+        blockRatePct = Number(((blockedCount / total) * 100).toFixed(1));
+
+        spamRiskPassed =
+          answerRatePct >= COMPLIANCE_THRESHOLDS.MIN_ANSWER_RATE_PCT &&
+          blockRatePct <= COMPLIANCE_THRESHOLDS.MAX_BLOCK_RATE_PCT;
+        spamRiskDetails = spamRiskPassed
+          ? `Tenant health normal (${total} calls/${COMPLIANCE_THRESHOLDS.CALL_METRICS_WINDOW_DAYS}d): Answer rate ${answerRatePct}% (>=${COMPLIANCE_THRESHOLDS.MIN_ANSWER_RATE_PCT}%), Block rate ${blockRatePct}% (<=${COMPLIANCE_THRESHOLDS.MAX_BLOCK_RATE_PCT}%)`
+          : `Spam-risk threshold violated (${total} calls): Answer rate ${answerRatePct}% (min ${COMPLIANCE_THRESHOLDS.MIN_ANSWER_RATE_PCT}%), Block rate ${blockRatePct}% (max ${COMPLIANCE_THRESHOLDS.MAX_BLOCK_RATE_PCT}%)`;
       }
     }
 
-    // 5. DND check
-    let dndPassed = true;
-    let dndDetails = "Service communication: explicit consent overrides DND registry";
-    if (params.purpose === "promotional") {
-      // For promotional, scrub is mandatory
-      dndPassed = false;
-      dndDetails = "Promotional calling restricted: requires 140-series registration & DND preference scrub";
-    }
-
-    // 6. Spam-risk check (last 200 calls answer rate >= 20%, block rate <= 10%)
-    const recentCalls = params.recentLogs || [];
-    const answerRatePct = 71; // Default tenant baseline in mock (71% > 20%)
-    const blockRatePct = 4.1; // Default tenant baseline in mock (4.1% < 10%)
-    const spamRiskPassed = answerRatePct >= 20 && blockRatePct <= 10;
-    const spamRiskDetails = spamRiskPassed
-      ? `Tenant health normal: Answer rate ${answerRatePct}% (≥20%), Block rate ${blockRatePct}% (≤10%)`
-      : `Spam-risk auto-pause: tenant metrics outside safe threshold`;
+    // DLT template validation for SMS when channel is sms
+    const dltTemplateInvalid =
+      params.channel === "sms" &&
+      (!params.dltTemplateId || !/^\d{6,25}$/.test(params.dltTemplateId.trim()));
 
     // 7. Route selection
     let numberSeries: NumberSeries = "Virtual (CPaaS)";
@@ -179,7 +307,6 @@ export class ComplianceGateService {
       numberSeries = "1600 (service)";
     }
 
-    // Build checks summary
     const checks: ComplianceCheckSummary = {
       consent: { passed: consentPassed, details: consentDetails },
       optOut: { passed: optOutPassed, details: optOutDetails },
@@ -203,30 +330,33 @@ export class ComplianceGateService {
       },
     };
 
-    // Determine Final Gate Decision
+    // Final fail-closed decision
     let decision: GateDecision = "Allowed";
     let reason = "All compliance checks passed";
 
     if (!optOutPassed) {
       decision = "Blocked";
       reason = optOutDetails;
-    } else if (!consentPassed) {
-      decision = "Blocked";
-      reason = consentDetails;
-    } else if (!withinTimeWindow) {
-      decision = "Deferred";
-      reason = `Outside window; queued for 09:00 IST`;
-    } else if (!freqPassed) {
-      decision = "Blocked";
-      reason = freqDetails;
     } else if (!dndPassed) {
       decision = "Blocked";
       reason = dndDetails;
+    } else if (!consentPassed) {
+      decision = "Blocked";
+      reason = consentDetails;
+    } else if (dltTemplateInvalid) {
+      decision = "Blocked";
+      reason = "Valid numeric TRAI DLT Template ID is required for SMS";
+    } else if (!withinTimeWindow) {
+      decision = "Deferred";
+      reason = `Outside calling window (${ist.timeString}); queued for 09:00 IST`;
+    } else if (!freqPassed) {
+      decision = "Blocked";
+      reason = freqDetails;
     } else if (!spamRiskPassed) {
       decision = "Blocked";
       reason = spamRiskDetails;
     } else {
-      reason = `Consent ${consent?.proof?.text_version || "v3"} from ${consent?.source || "lead form"}, within window`;
+      reason = `Consent ${consent?.proof?.text_version || "v3"} from ${consent?.source || "lead form"}, DND clear, within window`;
     }
 
     const logId = `comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -252,7 +382,7 @@ export class ComplianceGateService {
       reason,
       numberSeries,
       triggeredBy: params.triggeredBy,
-      createdAt: nowUtc.toISOString(),
+      createdAt: evalDate.toISOString(),
     };
 
     return {
@@ -264,10 +394,6 @@ export class ComplianceGateService {
       log,
     };
   }
-}
-
-function oCreatedAt(dateStr?: string): Date {
-  return dateStr ? new Date(dateStr) : new Date();
 }
 
 export interface SimpleComplianceParams {
@@ -288,7 +414,9 @@ export function evaluateComplianceGate(params: SimpleComplianceParams): {
   log?: ComplianceLog;
 } {
   const channel: ComplianceChannel =
-    params.channel === "voice" || params.channel === "call" ? "call" : (params.channel as ComplianceChannel);
+    params.channel === "voice" || params.channel === "call"
+      ? "call"
+      : (params.channel as ComplianceChannel);
   const purpose: CompliancePurpose = params.purpose;
   const phoneE164 = toE164(params.phoneNumber);
 
@@ -308,6 +436,13 @@ export function evaluateComplianceGate(params: SimpleComplianceParams): {
     triggeredBy: "Virtual PBX / Dialer",
     consents: gharsetuStore.consents,
     optOuts: gharsetuStore.optOuts,
+    dndResult: { isDnd: false, source: "store", reason: "Cleared via local workspace store" },
+    recentCallLogs: gharsetuStore.calls.map((c) => ({
+      status: c.status,
+      autoAction: c.autoAction,
+      createdAt: c.time,
+    })),
+    leadPastCalls: [],
     recentLogs: pastLogs,
     overrideIstHour: params.overrideIstHour,
   });

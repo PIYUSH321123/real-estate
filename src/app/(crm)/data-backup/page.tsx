@@ -73,52 +73,29 @@ export default function DataBackupPage() {
       ]
     : []
 
-  // Full Live JSON Export
-  const handleExportFullJSON = () => {
+  // Full Live JSON Export via Server API (RBAC & Audit-logged)
+  const handleExportFullJSON = async () => {
     try {
-      const snapshot = {
-        metadata: {
-          exportedBy: activeAgent.name || "Agency Workspace",
-          exportedAt: new Date().toISOString(),
-          version: "2.0-dpdp-compliant",
-          totalEntities: {
-            leads: leads.length,
-            contacts: contacts.length,
-            properties: properties.length,
-            siteVisits: siteVisits.length,
-            deals: deals.length,
-            documents: documents.length,
-            activities: activities.length,
-            auditLogs: auditLogs.length,
-          },
-        },
-        data: {
-          leads,
-          contacts,
-          properties,
-          siteVisits,
-          deals,
-          documents,
-          activities,
-          auditLogs,
-        },
+      const res = await fetch("/api/data-backup?format=download", { cache: "no-store" })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || "Forbidden or export failed")
       }
-
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" })
+      const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = `gharsetu-crm-full-snapshot-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `crm-backup-${new Date().toISOString().slice(0, 10)}.json`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
       URL.revokeObjectURL(url)
 
       toast.success("Full Database JSON Exported", {
-        description: `Exported ${leads.length} leads, ${properties.length} properties, and all activity audit logs.`,
+        description: "Verified server snapshot downloaded and audit-logged.",
       })
-    } catch {
-      toast.error("Export failed. Please try again.")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Export failed. Please try again.")
     }
   }
 
@@ -189,45 +166,53 @@ export default function DataBackupPage() {
   }
 
   // Process and insert leads into PostgreSQL via /api/data-backup
-  const handleProcessImport = () => {
+  const handleProcessImport = async () => {
     if (importedSampleRows.length === 0) {
       toast.error("Please select a CSV file first.")
       return
     }
 
     setIsProcessingImport(true)
-    fetch("/api/data-backup", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "import_leads",
-        leads: importedSampleRows.map((row) => ({
-          name: row.name,
-          mobile: row.mobile,
-          locality: row.project,
-          budgetDisplay: row.budget,
-          source: row.source || "CSV Import",
-          assignedAgent: activeAgent.name || "Unassigned",
-        })),
-      }),
-    })
-      .then(() => store.syncFromServer(true))
-      .finally(() => {
-        setIsProcessingImport(false)
-        setImportModalOpen(false)
-        setImportedSampleRows([])
-        setImportFileName(null)
-        toast.success("Lead Batch Imported", {
-          description: `Imported ${importedSampleRows.length} lead(s) into PostgreSQL.`,
-        })
+    const countToImport = importedSampleRows.length
+    try {
+      const res = await fetch("/api/data-backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "import_leads",
+          leads: importedSampleRows.map((row) => ({
+            name: row.name,
+            mobile: row.mobile,
+            locality: row.project,
+            budgetDisplay: row.budget,
+            source: row.source || "CSV Import",
+            assignedAgent: activeAgent.name || "Unassigned",
+          })),
+        }),
       })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(payload.error || "Import failed")
+      }
+      await store.syncFromServer(true)
+      setImportModalOpen(false)
+      setImportedSampleRows([])
+      setImportFileName(null)
+      toast.success("Lead Batch Imported", {
+        description: `Imported ${payload.createdCount ?? countToImport} lead(s) into PostgreSQL.`,
+      })
+    } catch (err: unknown) {
+      toast.error("Import Failed", {
+        description: err instanceof Error ? err.message : "Could not import CSV rows.",
+      })
+    } finally {
+      setIsProcessingImport(false)
+    }
   }
 
-  // Simulate snapshot restore
+  // Restore validation (Coming soon)
   const handleSimulateRestore = () => {
-    toast.success("Snapshot Integrity Validated", {
-      description: "SHA-256 hash verified. Sandbox integrity check passed with 0 conflicts.",
-    })
+    toast.info("Coming soon: Snapshot restore is managed by database administration.")
     setRestoreModalOpen(false)
   }
 
@@ -395,7 +380,7 @@ export default function DataBackupPage() {
           <button
             onClick={() => {
               setMaskPhones(!maskPhones)
-              toast.info(maskPhones ? "Phone Number Masking Disabled" : "Phone Number Masking Enabled (+91 98*** **421)")
+              toast.info("Phone masking in exports is enforced server-side based on your role permissions.")
             }}
             className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[#CCD4CE] bg-[#F8FAF9] hover:bg-[#EEF1EF] text-xs font-semibold text-[#14211C] transition-colors cursor-pointer"
           >

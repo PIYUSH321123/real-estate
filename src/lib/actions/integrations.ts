@@ -1,73 +1,166 @@
 "use server";
 
+import { z } from "zod";
+import { requireRole, requireUser } from "@/lib/auth/guards";
 import {
-  getIntegrations,
-  disconnectIntegration,
-  toggleIntegrationSync,
-  saveMockIntegration,
+  getIntegrationsByCompanyId,
+  disconnectIntegrationByCompanyId,
+  toggleIntegrationSyncByCompanyId,
+  saveMockIntegrationByCompanyId,
 } from "@/services/integration.service";
+
+export interface IntegrationSummary {
+  id: string;
+  accountId: string;
+  accountName: string;
+  connectedAt: string;
+  syncEnabled: boolean;
+  leadsSyncedCount: number;
+  spendTracked: string;
+}
 
 type ActionResult<T> =
   | { success: true; data: T }
   | { success: false; error: string };
 
+const providerIdSchema = z.enum(["meta", "google", "youtube"]);
+
 /**
- * Fetches all active database integrations for a company slug
+ * Fetches all active database integrations for the authenticated company.
  */
-export async function getIntegrationsAction(companySlug: string): Promise<ActionResult<any[]>> {
+export async function getIntegrationsAction(
+  _companySlug?: string
+): Promise<ActionResult<IntegrationSummary[]>> {
+  let session;
   try {
-    const integrations = await getIntegrations(companySlug);
+    session = await requireUser();
+  } catch {
+    return { success: false, error: "Unauthorized" };
+  }
+
+  try {
+    const integrations = await getIntegrationsByCompanyId(session.companyId);
     return { success: true, data: integrations };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in getIntegrationsAction:", error);
-    return { success: false, error: error.message || "Failed to retrieve integrations." };
+    return { success: false, error: "Failed to retrieve integrations." };
   }
 }
 
 /**
- * Disconnects / revokes an integration in the database
+ * Disconnects / revokes an integration in the database (admin only).
  */
-export async function disconnectIntegrationAction(companySlug: string, providerId: string): Promise<ActionResult<void>> {
+export async function disconnectIntegrationAction(
+  _companySlug: string,
+  providerId: string
+): Promise<ActionResult<void>> {
+  let session;
   try {
-    await disconnectIntegration(companySlug, providerId);
+    session = await requireRole("ADMIN");
+  } catch (err) {
+    const msg = err instanceof Error && err.message === "FORBIDDEN" ? "Forbidden" : "Unauthorized";
+    return { success: false, error: msg };
+  }
+
+  const parsedProvider = providerIdSchema.safeParse(providerId);
+  if (!parsedProvider.success) {
+    return { success: false, error: "Invalid integration provider." };
+  }
+
+  try {
+    await disconnectIntegrationByCompanyId(session.companyId, parsedProvider.data);
     return { success: true, data: undefined };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in disconnectIntegrationAction:", error);
-    return { success: false, error: error.message || "Failed to disconnect integration." };
+    return { success: false, error: "Failed to disconnect integration." };
   }
 }
 
 /**
- * Toggles the sync setting (isEnabled) for a database integration
+ * Toggles the sync setting (isEnabled) for a database integration (admin only).
  */
 export async function toggleIntegrationSyncAction(
-  companySlug: string,
+  _companySlug: string,
   providerId: string,
   isEnabled: boolean
 ): Promise<ActionResult<void>> {
+  let session;
   try {
-    await toggleIntegrationSync(companySlug, providerId, isEnabled);
+    session = await requireRole("ADMIN");
+  } catch (err) {
+    const msg = err instanceof Error && err.message === "FORBIDDEN" ? "Forbidden" : "Unauthorized";
+    return { success: false, error: msg };
+  }
+
+  const parsed = z
+    .object({
+      providerId: providerIdSchema,
+      isEnabled: z.boolean(),
+    })
+    .strict()
+    .safeParse({ providerId, isEnabled });
+
+  if (!parsed.success) {
+    return { success: false, error: "Invalid input." };
+  }
+
+  try {
+    await toggleIntegrationSyncByCompanyId(
+      session.companyId,
+      parsed.data.providerId,
+      parsed.data.isEnabled
+    );
     return { success: true, data: undefined };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in toggleIntegrationSyncAction:", error);
-    return { success: false, error: error.message || "Failed to toggle integration sync." };
+    return { success: false, error: "Failed to toggle integration sync." };
   }
 }
 
 /**
- * Saves a mock integration (Google Ads / YouTube) details into the database
+ * Saves a mock integration (Google Ads / YouTube) in non-production environments only (admin only).
  */
 export async function saveMockIntegrationAction(
-  companySlug: string,
+  _companySlug: string,
   providerId: string,
   accountName: string,
   accountId: string
-): Promise<ActionResult<any>> {
+): Promise<ActionResult<IntegrationSummary>> {
+  if (process.env.NODE_ENV === "production") {
+    return { success: false, error: "Mock integrations are disabled in production." };
+  }
+
+  let session;
   try {
-    const data = await saveMockIntegration(companySlug, providerId, accountName, accountId);
+    session = await requireRole("ADMIN");
+  } catch (err) {
+    const msg = err instanceof Error && err.message === "FORBIDDEN" ? "Forbidden" : "Unauthorized";
+    return { success: false, error: msg };
+  }
+
+  const parsed = z
+    .object({
+      providerId: z.enum(["google", "youtube"]),
+      accountName: z.string().trim().min(1).max(160),
+      accountId: z.string().trim().min(1).max(120),
+    })
+    .strict()
+    .safeParse({ providerId, accountName, accountId });
+
+  if (!parsed.success) {
+    return { success: false, error: "Invalid integration input." };
+  }
+
+  try {
+    const data = await saveMockIntegrationByCompanyId(
+      session.companyId,
+      parsed.data.providerId,
+      parsed.data.accountName,
+      parsed.data.accountId
+    );
     return { success: true, data };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in saveMockIntegrationAction:", error);
-    return { success: false, error: error.message || "Failed to save mock integration." };
+    return { success: false, error: "Failed to save mock integration." };
   }
 }

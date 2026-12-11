@@ -35,103 +35,100 @@ export function Footer() {
             </Link>
 
             <p className="gh-footer-desc">
-              {SITE_CONFIG.tagline}. Handpicked MahaRERA verified residences across Pune with
+              {SITE_CONFIG.tagline}. Verified residences across {SITE_CONFIG.city} with
               direct developer pricing and {SITE_CONFIG.brokerageClaim.badgeText.toLowerCase()}.
             </p>
 
-            <div className="gh-footer-rera">
-              <span className="gh-eyebrow" style={{ color: "#E5D4B7" }}>
-                MahaRERA Registered Agent
-              </span>
-              <b>{SITE_CONFIG.rera.number}</b>
-              <a
-                href={SITE_CONFIG.rera.verificationUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Verify on MahaRERA Portal →
-              </a>
-            </div>
+            {SITE_CONFIG.rera.number && (
+              <div className="gh-footer-rera">
+                <span className="gh-eyebrow" style={{ color: "#E5D4B7" }}>
+                  {SITE_CONFIG.rera.authority} Registered Agent
+                </span>
+                <b>{SITE_CONFIG.rera.number}</b>
+                {SITE_CONFIG.rera.verificationUrl && (
+                  <a
+                    href={SITE_CONFIG.rera.verificationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Verify on {SITE_CONFIG.rera.authority} Portal →
+                  </a>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Col 2: Navigation */}
           <div className="gh-footer-col">
             <h4>Navigation</h4>
             <ul>
-              <li>
-                <a href="#top">Home</a>
-              </li>
-              <li>
-                <a href="#homes">Featured Properties</a>
-              </li>
-              <li>
-                <a href="#areas">Pune Neighbourhoods</a>
-              </li>
-              <li>
-                <a href="#reviews">Client Reviews</a>
-              </li>
-              <li>
-                <a href="#faq">Questions &amp; FAQs</a>
-              </li>
+              {SITE_CONFIG.footer.navigationLinks.map((nav) => (
+                <li key={nav.href}>
+                  <a href={nav.href}>{nav.label}</a>
+                </li>
+              ))}
               <li>
                 <Link href={`/login`}>Agent CRM Portal →</Link>
               </li>
             </ul>
           </div>
 
-          {/* Col 3: Pune Areas */}
+          {/* Col 3: City Areas */}
           <div className="gh-footer-col">
-            <h4>Pune Areas</h4>
+            <h4>{SITE_CONFIG.city} Areas</h4>
             <ul>
-              <li>
-                <a href="#areas">Baner</a>
-              </li>
-              <li>
-                <a href="#areas">Wakad</a>
-              </li>
-              <li>
-                <a href="#areas">Kharadi</a>
-              </li>
-              <li>
-                <a href="#areas">Hinjewadi</a>
-              </li>
-              <li>
-                <a href="#areas">Hadapsar</a>
-              </li>
-              <li>
-                <a href="#areas">Lonavala</a>
-              </li>
+              {SITE_CONFIG.areas.map((a) => (
+                <li key={a.name}>
+                  <a href="#areas">{a.name}</a>
+                </li>
+              ))}
             </ul>
           </div>
 
-          {/* Col 4: Pune Advisory Desk */}
+          {/* Col 4: Advisory Desk */}
           <div className="gh-footer-col">
             <h4>Advisory Desk</h4>
             <ul className="gh-footer-contact">
-              <li>
-                <span>
-                  {SITE_CONFIG.officeAddress.line1}, {SITE_CONFIG.officeAddress.line2},{" "}
-                  {SITE_CONFIG.officeAddress.city} - {SITE_CONFIG.officeAddress.pincode}
-                </span>
-              </li>
-              <li>
-                <a href={`tel:${SITE_CONFIG.primaryPhone}`}>
-                  {SITE_CONFIG.primaryPhoneDisplay}
-                </a>
-              </li>
-              <li>
-                <a href={`mailto:${SITE_CONFIG.email}`}>{SITE_CONFIG.email}</a>
-              </li>
-              <li>
-                <a
-                  href={`https://wa.me/${SITE_CONFIG.whatsappPhone}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: "#E5D4B7" }}
-                >
-                  WhatsApp Concierge →
-                </a>
-              </li>
+              {(SITE_CONFIG.officeAddress.line1 || SITE_CONFIG.officeAddress.city) && (
+                <li>
+                  <span>
+                    {[
+                      SITE_CONFIG.officeAddress.line1,
+                      SITE_CONFIG.officeAddress.line2,
+                      SITE_CONFIG.officeAddress.city,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    {SITE_CONFIG.officeAddress.pincode
+                      ? ` - ${SITE_CONFIG.officeAddress.pincode}`
+                      : ""}
+                  </span>
+                </li>
+              )}
+              {SITE_CONFIG.primaryPhone && (
+                <li>
+                  <a href={`tel:${SITE_CONFIG.primaryPhone}`}>
+                    {SITE_CONFIG.primaryPhoneDisplay}
+                  </a>
+                </li>
+              )}
+              {SITE_CONFIG.email && (
+                <li>
+                  <a href={`mailto:${SITE_CONFIG.email}`}>{SITE_CONFIG.email}</a>
+                </li>
+              )}
+              {SITE_CONFIG.whatsappPhone && (
+                <li>
+                  <a
+                    href={`https://wa.me/${SITE_CONFIG.whatsappPhone}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "#E5D4B7" }}
+                  >
+                    WhatsApp Concierge →
+                  </a>
+                </li>
+              )}
             </ul>
           </div>
         </div>

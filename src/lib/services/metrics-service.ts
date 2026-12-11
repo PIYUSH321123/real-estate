@@ -33,26 +33,26 @@ export class MetricsService {
     const scopedLeads = isAgent && userName
       ? leads.filter((l) => (l.assignedAgent || "").toLowerCase().trim() === userName)
       : isAgent
-      ? []
-      : leads;
+        ? []
+        : leads;
 
     const scopedVisits = isAgent && userName
       ? siteVisits.filter((v) => (v.agentName || "").toLowerCase().trim() === userName)
       : isAgent
-      ? []
-      : siteVisits;
+        ? []
+        : siteVisits;
 
     const scopedFollowUps = isAgent && userName
       ? followUps.filter((t) => (t.agentName || "").toLowerCase().trim() === userName)
       : isAgent
-      ? []
-      : followUps;
+        ? []
+        : followUps;
 
     const scopedDeals = isAgent && userName
       ? deals.filter((d) => (d.agentName || "").toLowerCase().trim() === userName)
       : isAgent
-      ? []
-      : deals;
+        ? []
+        : deals;
 
     // 2. Compute Follow-ups KPI & Badges
     const overdueTasks = scopedFollowUps.filter((t) => t.status === "Overdue");
@@ -82,8 +82,8 @@ export class MetricsService {
       pipelineSum >= 10000000
         ? `₹${(pipelineSum / 10000000).toFixed(2)} Cr`
         : pipelineSum > 0
-        ? `₹${Math.round(pipelineSum / 100000)} L`
-        : "₹0";
+          ? `₹${Math.round(pipelineSum / 100000)} L`
+          : "₹0";
 
     const activeNegotiations = scopedLeads.filter((l) => l.status === "Negotiation").length;
 

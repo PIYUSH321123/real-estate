@@ -1,14 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
-import { CrmActivityType } from "@/types/real-estate";
+import { toJsonSafe } from "@/lib/serialize";
+import {
+  assertLeadInCompany,
+  handleTenantGuardError,
+  requireAnyPermission,
+} from "@/lib/tenant-guard";
 
-const VALID_TYPES: CrmActivityType[] = [
+const VALID_TYPES = [
   "Call",
   "Site Visit",
   "Send WhatsApp Brochure",
   "Document Collection",
-];
+] as const;
+
+const CreateActivitySchema = z
+  .object({
+    type: z.enum(VALID_TYPES).default("Call"),
+    summary: z.string().trim().min(3, "Summary must be at least 3 characters long").max(500),
+    dueDate: z.string().trim().min(1, "Due date is required").max(32),
+    assignedToName: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
 
 export async function GET(
   req: NextRequest,
@@ -19,14 +34,19 @@ export async function GET(
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["leads:view_all", "leads:view_team", "leads:view_own"]);
+
     const { id } = await params;
-    const lead = await db.lead.findFirst({ where: { id, companyId: ctx.companyId }, select: { id: true } });
-    if (!lead) {
-      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
-    }
+    await assertLeadInCompany(id, ctx.companyId);
+
+    const { searchParams } = new URL(req.url);
+    const limitParam = Number(searchParams.get("limit") || "100");
+    const take = Math.min(Math.max(Number.isFinite(limitParam) ? Math.trunc(limitParam) : 100, 1), 100);
+
     const rows = await db.crmActivity.findMany({
       where: { leadId: id },
       orderBy: { dueDate: "asc" },
+      take,
     });
     const activities = rows.map((r) => ({
       id: r.id,
@@ -44,8 +64,10 @@ export async function GET(
       updatedAt: r.updatedAt.toISOString(),
     }));
 
-    return NextResponse.json({ success: true, activities });
+    return NextResponse.json(toJsonSafe({ success: true, activities }));
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to fetch activities:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -60,62 +82,64 @@ export async function POST(
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["leads:edit", "tasks:create"]);
 
     const { id } = await params;
-    const lead = await db.lead.findFirst({ where: { id, companyId: ctx.companyId }, select: { id: true } });
-    if (!lead) {
-      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
-    }
+    await assertLeadInCompany(id, ctx.companyId);
 
-    const body = await req.json();
-    const {
-      type = "Call",
-      summary,
-      dueDate,
-      assignedToName = ctx.userName,
-    } = body;
-
-    if (!summary || String(summary).trim().length < 3) {
+    const rawBody = await req.json().catch(() => null);
+    const parsed = CreateActivitySchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Summary must be at least 3 characters long" },
-        { status: 400 }
-      );
-    }
-    if (!dueDate) {
-      return NextResponse.json({ error: "Due date is required" }, { status: 400 });
-    }
-    if (!VALID_TYPES.includes(type)) {
-      return NextResponse.json(
-        { error: `Invalid activity type. Allowed: ${VALID_TYPES.join(", ")}` },
+        { error: "Validation failed", details: parsed.error.flatten().fieldErrors },
         { status: 400 }
       );
     }
 
-    const created = await db.crmActivity.create({
-      data: {
-        leadId: id,
-        type,
-        summary: String(summary).trim(),
-        dueDate: new Date(dueDate),
-        assignedToName: String(assignedToName),
-        status: "pending",
-      },
-    });
+    const { type, summary, dueDate, assignedToName } = parsed.data;
 
-    await db.chatterMessage.create({
-      data: {
-        leadId: id,
-        type: "system_log",
-        channel: "system",
-        content: `Scheduled activity: ${created.type} - "${created.summary}" (Assigned to: ${created.assignedToName})`,
-        authorId: ctx.userId,
-        authorName: ctx.userName,
-        authorRole: ctx.userRole,
-      },
+    const created = await db.$transaction(async (tx) => {
+      const act = await tx.crmActivity.create({
+        data: {
+          leadId: id,
+          type,
+          summary,
+          dueDate: new Date(dueDate),
+          assignedToName: assignedToName || ctx.userName,
+          status: "pending",
+        },
+      });
+
+      await tx.chatterMessage.create({
+        data: {
+          leadId: id,
+          type: "system_log",
+          channel: "system",
+          content: `Scheduled activity: ${act.type} - "${act.summary}" (Assigned to: ${act.assignedToName})`,
+          authorId: ctx.userId,
+          authorName: ctx.userName,
+          authorRole: ctx.userRole,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          companyId: ctx.companyId,
+          entityType: "lead",
+          entityId: id,
+          action: "CREATE_ACTIVITY",
+          actorId: ctx.userId,
+          actorName: ctx.userName,
+          actorRole: ctx.userRole,
+          changes: { activityId: act.id, type: act.type },
+        },
+      });
+
+      return act;
     });
 
     return NextResponse.json(
-      {
+      toJsonSafe({
         success: true,
         activity: {
           id: created.id,
@@ -128,10 +152,12 @@ export async function POST(
           createdAt: created.createdAt.toISOString(),
         },
         message: `Scheduled ${type} successfully`,
-      },
+      }),
       { status: 201 }
     );
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to create activity:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

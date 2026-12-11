@@ -172,24 +172,20 @@ function FollowUpsContent() {
       : Math.round((completedCount / (completedCount + overdueCount)) * 100);
 
   // Quick Action: Mark Task Done
-  const handleMarkDone = (task: FollowUpTask) => {
+  const handleMarkDone = async (task: FollowUpTask) => {
     const actor = activeAgent.name || "User";
-    store.completeTask(task.id, actor, activeAgent.userRole || "SALES_AGENT");
+    const updated = await store.completeTask(task.id, actor, activeAgent.userRole || "SALES_AGENT");
+    if (!updated) return;
     toast.success("Task Marked as Completed", {
       description: `Follow-up for ${task.leadName} has been logged in lead activities.`,
     });
-
-    fetch(`/api/tasks/${task.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "complete", actorName: actor }),
-    }).catch(() => {});
   };
 
   // Quick Action: Snooze Task
-  const handleSnooze = (task: FollowUpTask, preset: "4h" | "tomorrow" | "next_week") => {
+  const handleSnooze = async (task: FollowUpTask, preset: "4h" | "tomorrow" | "next_week") => {
     const actor = activeAgent.name || "User";
-    store.snoozeTask(task.id, preset, actor);
+    const updated = await store.snoozeTask(task.id, preset, actor);
+    if (!updated) return;
     const label =
       preset === "4h"
         ? "4 hours"
@@ -199,16 +195,10 @@ function FollowUpsContent() {
     toast.info("Task Snoozed", {
       description: `Follow-up for ${task.leadName} rescheduled to ${label}.`,
     });
-
-    fetch(`/api/tasks/${task.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "snooze", snoozePreset: preset }),
-    }).catch(() => {});
   };
 
   // Quick Action: Add New Task
-  const handleCreateTask = (e: React.FormEvent) => {
+  const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskLeadName.trim() || !taskDesc.trim()) return;
 
@@ -216,8 +206,8 @@ function FollowUpsContent() {
       (l) => l.name.toLowerCase() === taskLeadName.toLowerCase().trim()
     );
 
-    const created = store.addFollowUp({
-      leadId: matchedLead?.id || selectedLeadId || `lead-${Date.now()}`,
+    const created = await store.createFollowUp({
+      leadId: matchedLead?.id || selectedLeadId || "",
       leadName: taskLeadName.trim(),
       leadMobile: matchedLead?.mobile,
       leadBhk: matchedLead?.bhk,
@@ -230,16 +220,11 @@ function FollowUpsContent() {
       dueTime: taskTime || "Today",
       status: "Due today",
     });
+    if (!created) return;
 
     toast.success("Follow-up Task Scheduled", {
       description: `${created.task} assigned to ${created.agentName}.`,
     });
-
-    fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(created),
-    }).catch(() => {});
 
     // Reset form
     setTaskLeadName("");
@@ -523,7 +508,7 @@ function FollowUpsContent() {
                         {t.leadName}
                       </div>
                       <div className="text-[11px] text-[#5B6B65] flex items-center gap-1.5">
-                        {t.leadMobile || "+91 98220 12345"}
+                        {t.leadMobile || "Phone unavailable"}
                         {t.leadBhk && (
                           <span className="text-[10px] bg-[#EEF1EF] px-1 rounded">
                             {t.leadBhk}
@@ -594,24 +579,28 @@ function FollowUpsContent() {
                         )}
 
                         {/* WhatsApp Shortcut */}
-                        <a
-                          href={`https://wa.me/${(t.leadMobile || "919822012345").replace(/[^0-9]/g, "")}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#25D366]/10 text-[#5B6B65] hover:text-[#25D366] transition-colors"
-                          title="WhatsApp buyer"
-                        >
-                          <MessageSquare className="size-3.5" />
-                        </a>
+                        {t.leadMobile && (
+                          <a
+                            href={`https://wa.me/${t.leadMobile.replace(/[^0-9]/g, "")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#25D366]/10 text-[#5B6B65] hover:text-[#25D366] transition-colors"
+                            title="WhatsApp buyer"
+                          >
+                            <MessageSquare className="size-3.5" />
+                          </a>
+                        )}
 
                         {/* Phone Call Shortcut */}
-                        <a
-                          href={`tel:${t.leadMobile || "+919822012345"}`}
-                          className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#0F766E]/10 text-[#5B6B65] hover:text-[#0F766E] transition-colors"
-                          title="Call buyer"
-                        >
-                          <Phone className="size-3.5" />
-                        </a>
+                        {t.leadMobile && (
+                          <a
+                            href={`tel:${t.leadMobile}`}
+                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#0F766E]/10 text-[#5B6B65] hover:text-[#0F766E] transition-colors"
+                            title="Call buyer"
+                          >
+                            <Phone className="size-3.5" />
+                          </a>
+                        )}
 
                         {/* Snooze & More Dropdown */}
                         {t.status !== "Completed" && (

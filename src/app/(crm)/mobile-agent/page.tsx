@@ -58,10 +58,33 @@ export default function MobileAgentAppPage() {
     setViewState("review")
   }
 
-  const handleConfirmAll = () => {
+  const handleConfirmAll = async () => {
+    if (upcomingVisit?.leadId) {
+      const res = await fetch(`/api/leads/${encodeURIComponent(upcomingVisit.leadId)}/chatter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "system_log",
+          channel: "internal",
+          content: `Field Voice Note captured (${recordSeconds}s) by ${activeAgent.name || "Agent"} for site visit at ${upcomingVisit.propertyTitle}.`,
+        }),
+      })
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}))
+        toast.error("Failed to save voice note", {
+          description: payload.error || "Could not persist note to CRM.",
+        })
+        return
+      }
+      setViewState("app")
+      toast.success("Voice Note Saved", {
+        description: "Field voice note activity persisted to CRM lead chatter.",
+      })
+      return
+    }
     setViewState("app")
-    toast.success("Voice Note Saved", {
-      description: "Field voice note activity logged to CRM timeline.",
+    toast.info("Voice Note Recorded Locally", {
+      description: "Schedule a site visit linked to a lead to attach voice notes to the CRM timeline.",
     })
   }
 

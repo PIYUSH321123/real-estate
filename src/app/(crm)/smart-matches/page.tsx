@@ -82,7 +82,7 @@ export default function SmartMatchesPage() {
 
     const propLocality = (currentProperty.locality || "").toLowerCase().trim()
     const propBhk = (currentProperty.bhk || "").toLowerCase().trim()
-    const propPriceNum = currentProperty.price || 14500000
+    const propPriceNum = currentProperty.price || 0
 
     return leads.map((lead) => {
       let score = 0
@@ -161,27 +161,37 @@ export default function SmartMatchesPage() {
   }, [currentProperty, leads, heatFilter, sortBy])
 
   // Single WhatsApp Delivery
-  const handleSendSingle = (lead: Lead) => {
-    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    setSentMap((prev) => ({ ...prev, [lead.id]: { sentAt: timeStr } }))
-
+  const handleSendSingle = async (lead: Lead) => {
     const propertyTitle = currentProperty?.title || "Featured Residence"
+    const appOrigin = process.env.NEXT_PUBLIC_APP_URL || window.location.origin
     const message = encodeURIComponent(
-      `Hello ${lead.name},\n\nBased on your requirement for ${lead.bhk} in ${lead.locality}, here is our verified listing:\n\n*${propertyTitle}*\n📍 ${currentProperty?.locality} | ₹${currentProperty?.priceDisplay}\n\nKey Specs:\n• ${currentProperty?.bhk} Luxury configuration\n• Super Built-up: ${currentProperty?.sqft ? `${currentProperty.sqft} sq.ft` : "1,450 sq.ft"}\n• Status: Ready to Move / Near Possession\n\nView complete floor plans & specifications:\n${process.env.NEXT_PUBLIC_APP_URL || ""}/properties/${currentProperty?.slug || "property"}\n\nWould you like to schedule a private walkthrough this week?`
+      `Hello ${lead.name},\n\nBased on your requirement for ${lead.bhk} in ${lead.locality}, here is our verified listing:\n\n*${propertyTitle}*\n📍 ${currentProperty?.locality} | ₹${currentProperty?.priceDisplay}\n\nKey Specs:\n• ${currentProperty?.bhk} configuration\n${currentProperty?.sqft ? `• Super Built-up: ${currentProperty.sqft} sq.ft\n` : ""}View details:\n${appOrigin}/properties/${currentProperty?.slug || "property"}\n\nWould you like to schedule a private walkthrough this week?`
     )
 
-    // Open WhatsApp Web in background/new tab
-    const cleanPhone = lead.mobile.replace(/[^0-9]/g, "")
-    const waUrl = `https://wa.me/91${cleanPhone.slice(-10)}?text=${message}`
+    const cleanPhone = (lead.mobile || "").replace(/[^0-9]/g, "")
+    const waUrl = cleanPhone ? `https://wa.me/91${cleanPhone.slice(-10)}?text=${message}` : `https://wa.me/?text=${message}`
     window.open(waUrl, "_blank", "noopener,noreferrer")
 
-    store.addActivity({
-      leadId: lead.id,
-      type: "whatsapp",
-      title: "Smart Match Brochure Delivered",
-      description: `Dispatched ${propertyTitle} digital brochure via WhatsApp Interactive Card.`,
-      createdByName: activeAgent.name,
+    const res = await fetch("/api/whatsapp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        leadId: lead.id,
+        phone: lead.mobile,
+        contactName: lead.name,
+        message: `Smart Match brochure: ${propertyTitle}`,
+        attachmentType: "property",
+        attachmentTitle: propertyTitle,
+      }),
     })
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}))
+      toast.error("Failed to record brochure delivery", { description: payload.error || "Please try again." })
+      return
+    }
+
+    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    setSentMap((prev) => ({ ...prev, [lead.id]: { sentAt: timeStr } }))
 
     toast.success(`Brochure Delivered to ${lead.name}`, {
       description: `Dispatched ${propertyTitle} specs via WhatsApp link.`,
@@ -189,57 +199,69 @@ export default function SmartMatchesPage() {
   }
 
   // Bulk Broadcast to All Matching Leads
-  const handleSendToAll = () => {
+  const handleSendToAll = async () => {
     if (matchedLeads.length === 0) return
     setIsBroadcasting(true)
     setBroadcastProgress(10)
 
     const total = matchedLeads.length
-    let current = 0
+    const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    const newMap = { ...sentMap }
+    let successCount = 0
 
-    const interval = setInterval(() => {
-      current++
-      const pct = Math.round((current / total) * 100)
-      setBroadcastProgress(pct)
-
-      if (current >= total) {
-        clearInterval(interval)
-        setIsBroadcasting(false)
-
-        const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-        const newMap = { ...sentMap }
-        matchedLeads.forEach((m) => {
-          newMap[m.lead.id] = { sentAt: timeStr }
-          store.addActivity({
+    for (let i = 0; i < total; i++) {
+      const m = matchedLeads[i]
+      try {
+        const res = await fetch("/api/whatsapp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
             leadId: m.lead.id,
-            type: "whatsapp",
-            title: "Smart Match Bulk Broadcast Delivered",
-            description: `Auto-dispatched ${currentProperty?.title} brochure via WhatsApp Smart Match Campaign.`,
-            createdByName: activeAgent.name,
-          })
+            phone: m.lead.mobile,
+            contactName: m.lead.name,
+            message: `Smart Match brochure: ${currentProperty?.title || "Property"}`,
+            attachmentType: "property",
+            attachmentTitle: currentProperty?.title,
+          }),
         })
-        setSentMap(newMap)
-
-        toast.success(`Broadcast Dispatched Successfully!`, {
-          description: `Delivered ${currentProperty?.title} interactive brochure to ${total} matching buyers.`,
-        })
+        if (res.ok) {
+          successCount++
+          newMap[m.lead.id] = { sentAt: timeStr }
+        }
+      } catch {
+        // continue counting successful deliveries
       }
-    }, 250)
+      setBroadcastProgress(Math.round(((i + 1) / total) * 100))
+    }
+
+    setIsBroadcasting(false)
+    setSentMap(newMap)
+
+    if (successCount === 0) {
+      toast.error("Broadcast Failed", {
+        description: "No messages could be dispatched. Check lead opt-in or permissions.",
+      })
+      return
+    }
+
+    toast.success(`Broadcast Dispatched (${successCount}/${total})`, {
+      description: `Logged ${currentProperty?.title} brochure deliveries for ${successCount} matching buyers.`,
+    })
   }
 
   // Schedule Visit Handler
-  const handleScheduleVisitSubmit = (e: React.FormEvent) => {
+  const handleScheduleVisitSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedLeadForVisit || !visitDate) {
       toast.error("Please select date and time for the site visit")
       return
     }
 
-    store.addSiteVisit({
+    const created = await store.createSiteVisit({
       leadId: selectedLeadForVisit.id,
       leadName: selectedLeadForVisit.name,
       leadMobile: selectedLeadForVisit.mobile,
-      propertyId: currentProperty?.id || "prop-1",
+      propertyId: currentProperty?.id || "",
       propertyTitle: currentProperty?.title || "Property Visit",
       locality: currentProperty?.locality || selectedLeadForVisit.locality,
       date: visitDate.split("T")[0] || visitDate,
@@ -248,6 +270,7 @@ export default function SmartMatchesPage() {
       agentName: selectedLeadForVisit.assignedAgent || activeAgent.name,
       feedbackNotes: visitNotes || `Scheduled via Smart Match Hub for ${currentProperty?.title}`,
     })
+    if (!created) return
 
     toast.success(`Site Visit Confirmed!`, {
       description: `Scheduled walkthrough for ${selectedLeadForVisit.name} at ${currentProperty?.title}.`,
@@ -622,11 +645,13 @@ export default function SmartMatchesPage() {
                         : "bg-[#E2E8F0] text-[#64748B]"
                     }`}
                   >
-                    {dormantRevivalActive ? "34 Leads" : "Paused"}
+                    {dormantRevivalActive
+                      ? `${leads.filter((l) => l.status === "Nurture" || l.heat === "Cold").length} Leads`
+                      : "Paused"}
                   </button>
                 </div>
                 <p className="text-[#5B6B65] leading-relaxed">
-                  34 leads silent for 30+ days automatically receive a matching fresh listing tailored to their BHK preference.
+                  Dormant leads inactive for 30+ days can receive a matching fresh listing tailored to their BHK preference (automation coming soon).
                 </p>
               </div>
 

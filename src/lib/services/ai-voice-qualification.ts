@@ -1,5 +1,40 @@
+import { z } from "zod";
 import db from "@/lib/db";
-import { toE164 } from "@/lib/utils/phone-normalize";
+import { isPlaceholderValue } from "@/lib/auth/jwt-secret";
+
+export class AiVoiceConfigError extends Error {
+  statusCode = 503 as const;
+
+  constructor(message = "AI voice not configured") {
+    super(message);
+    this.name = "AiVoiceConfigError";
+  }
+}
+
+export const QualificationStatusSchema = z.enum([
+  "New",
+  "Contacted",
+  "Qualified",
+  "Site Visit Scheduled",
+  "Site visit scheduled",
+  "Site Visit Done",
+  "Negotiation",
+  "Booked / Won",
+  "Nurture",
+  "Lost",
+]);
+
+export const QualificationOutcomeSchema = z.object({
+  status: QualificationStatusSchema,
+  score: z.number().int().min(0).max(100),
+  isQualified: z.boolean(),
+  recommendedAction: z.enum([
+    "Schedule Site Visit",
+    "Send WhatsApp Brochure",
+    "Follow-up Next Week",
+    "Disqualify",
+  ]),
+});
 
 export interface DialogueTurn {
   speaker: "ai" | "user";
@@ -17,7 +52,11 @@ export interface ExtractedBantEntities {
   siteVisitSlot?: string;
   score: number;
   isQualified: boolean;
-  recommendedAction: "Schedule Site Visit" | "Send WhatsApp Brochure" | "Follow-up Next Week" | "Disqualify";
+  recommendedAction:
+    | "Schedule Site Visit"
+    | "Send WhatsApp Brochure"
+    | "Follow-up Next Week"
+    | "Disqualify";
 }
 
 export interface VoiceSimulationParams {
@@ -28,28 +67,276 @@ export interface VoiceSimulationParams {
   leadId?: string;
   companyId?: string;
   activeProperties?: string[];
+  existingEntities?: Partial<ExtractedBantEntities>;
+}
+
+export interface VoiceTurnGenerationResult {
+  aiResponse: string;
+  entities: ExtractedBantEntities;
+  provider: string;
+  mock: boolean;
+}
+
+export interface SttProvider {
+  readonly name: string;
+  transcribe(params: {
+    audio: ArrayBuffer;
+    mimeType: string;
+    language: string;
+  }): Promise<{ transcript: string }>;
+}
+
+export interface LlmProvider {
+  readonly name: string;
+  generateTurn(params: VoiceSimulationParams): Promise<{
+    aiResponse: string;
+    entities: Partial<ExtractedBantEntities>;
+  }>;
+}
+
+export interface TtsProvider {
+  readonly name: string;
+  synthesize(params: {
+    text: string;
+    voiceId?: string;
+    language: string;
+  }): Promise<{ audioBase64: string; mimeType: string }>;
+}
+
+function getConfiguredKey(...candidates: Array<string | undefined>): string | undefined {
+  for (const val of candidates) {
+    const trimmed = val?.trim();
+    if (trimmed && !isPlaceholderValue(trimmed)) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
+export function getAiVoiceProviderConfig() {
+  const sttProvider = (process.env.STT_PROVIDER || "deepgram").trim().toLowerCase();
+  const sttKey = getConfiguredKey(process.env.STT_API_KEY, process.env.DEEPGRAM_API_KEY);
+
+  const explicitLlmProvider = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
+  let llmProvider = explicitLlmProvider;
+  let llmKey = getConfiguredKey(process.env.LLM_API_KEY);
+  if (!llmKey) {
+    if (getConfiguredKey(process.env.OPENAI_API_KEY)) {
+      llmProvider = llmProvider || "openai";
+      llmKey = getConfiguredKey(process.env.OPENAI_API_KEY);
+    } else if (getConfiguredKey(process.env.GROQ_API_KEY)) {
+      llmProvider = llmProvider || "groq";
+      llmKey = getConfiguredKey(process.env.GROQ_API_KEY);
+    } else if (getConfiguredKey(process.env.GEMINI_API_KEY)) {
+      llmProvider = llmProvider || "gemini";
+      llmKey = getConfiguredKey(process.env.GEMINI_API_KEY);
+    }
+  }
+  llmProvider = llmProvider || "openai";
+
+  const ttsProvider = (process.env.TTS_PROVIDER || "elevenlabs").trim().toLowerCase();
+  const ttsKey = getConfiguredKey(
+    process.env.TTS_API_KEY,
+    process.env.ELEVENLABS_API_KEY,
+    process.env.SARVAM_API_KEY
+  );
+
+  return {
+    stt: { provider: sttProvider, configured: Boolean(sttKey), apiKey: sttKey },
+    llm: { provider: llmProvider, configured: Boolean(llmKey), apiKey: llmKey },
+    tts: { provider: ttsProvider, configured: Boolean(ttsKey), apiKey: ttsKey },
+  };
+}
+
+const LlmStructuredOutputSchema = z.object({
+  aiResponse: z.string().min(1).max(2000),
+  entities: z
+    .object({
+      bhk: z.string().max(64).optional(),
+      locality: z.string().max(120).optional(),
+      budget: z.string().max(64).optional(),
+      purpose: z.string().max(120).optional(),
+      timeline: z.string().max(120).optional(),
+      loanNeeded: z.string().max(120).optional(),
+      siteVisitSlot: z.string().max(120).optional(),
+      score: z.number().min(0).max(100).optional(),
+      isQualified: z.boolean().optional(),
+      recommendedAction: z
+        .enum([
+          "Schedule Site Visit",
+          "Send WhatsApp Brochure",
+          "Follow-up Next Week",
+          "Disqualify",
+        ])
+        .optional(),
+    })
+    .optional(),
+});
+
+class HttpLlmProvider implements LlmProvider {
+  readonly name: string;
+  private readonly apiKey: string;
+
+  constructor(providerName: string, apiKey: string) {
+    this.name = providerName;
+    this.apiKey = apiKey;
+  }
+
+  async generateTurn(params: VoiceSimulationParams) {
+    const systemPrompt = [
+      "You are an Indian real estate sales advisor qualifying a property buyer.",
+      `Language style: ${params.language}. Persona: ${params.personaId}.`,
+      "Respond concisely (2-3 sentences) and extract BANT fields from the conversation.",
+      'Return ONLY valid JSON: {"aiResponse": string, "entities": {"bhk"?: string, "locality"?: string, "budget"?: string, "purpose"?: string, "timeline"?: string, "loanNeeded"?: string, "siteVisitSlot"?: string, "score"?: number, "isQualified"?: boolean, "recommendedAction"?: "Schedule Site Visit"|"Send WhatsApp Brochure"|"Follow-up Next Week"|"Disqualify"}}',
+    ].join("\n");
+
+    const historyMessages = params.history.slice(-10).map((turn) => ({
+      role: turn.speaker === "ai" ? ("assistant" as const) : ("user" as const),
+      content: turn.text,
+    }));
+
+    if (this.name === "gemini") {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
+        this.apiKey
+      )}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `${systemPrompt}\n\nPrevious history: ${JSON.stringify(historyMessages)}\nLatest buyer message: ${params.userMessage}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Gemini API failed (${res.status})`);
+      }
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+      const parsed = LlmStructuredOutputSchema.parse(JSON.parse(rawText));
+      return { aiResponse: parsed.aiResponse, entities: parsed.entities || {} };
+    }
+
+    const endpoint =
+      this.name === "groq"
+        ? "https://api.groq.com/openai/v1/chat/completions"
+        : "https://api.openai.com/v1/chat/completions";
+    const model = this.name === "groq" ? "llama-3.3-70b-versatile" : "gpt-4o-mini";
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          ...historyMessages,
+          { role: "user", content: params.userMessage },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`LLM API (${this.name}) failed (${res.status})`);
+    }
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content || "{}";
+    const parsed = LlmStructuredOutputSchema.parse(JSON.parse(content));
+    return { aiResponse: parsed.aiResponse, entities: parsed.entities || {} };
+  }
+}
+
+export function createSttProvider(): SttProvider | null {
+  const cfg = getAiVoiceProviderConfig().stt;
+  if (!cfg.configured || !cfg.apiKey) return null;
+  const apiKey = cfg.apiKey;
+  return {
+    name: cfg.provider,
+    async transcribe({ audio, mimeType, language }) {
+      const res = await fetch(
+        `https://api.deepgram.com/v1/listen?model=nova-2&language=${encodeURIComponent(language)}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Token ${apiKey}`,
+            "Content-Type": mimeType || "audio/webm",
+          },
+          body: audio,
+        }
+      );
+      if (!res.ok) {
+        throw new Error(`STT provider failed (${res.status})`);
+      }
+      const data = await res.json();
+      const transcript = data?.results?.channels?.[0]?.alternatives?.[0]?.transcript || "";
+      return { transcript };
+    },
+  };
+}
+
+export function createTtsProvider(): TtsProvider | null {
+  const cfg = getAiVoiceProviderConfig().tts;
+  if (!cfg.configured || !cfg.apiKey) return null;
+  const apiKey = cfg.apiKey;
+  return {
+    name: cfg.provider,
+    async synthesize({ text, voiceId }) {
+      const targetVoice = voiceId || "EXAVITQu4vr4xnSDxMaL";
+      const res = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(targetVoice)}`,
+        {
+          method: "POST",
+          headers: {
+            "xi-api-key": apiKey,
+            "Content-Type": "application/json",
+            Accept: "audio/mpeg",
+          },
+          body: JSON.stringify({ text }),
+        }
+      );
+      if (!res.ok) {
+        throw new Error(`TTS provider failed (${res.status})`);
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
+    },
+  };
 }
 
 export class AiVoiceQualificationEngine {
   /**
-   * Evaluates conversational dialogue and extracts structured BANT qualification entities
+   * Deterministic fallback entity extractor (also merges cleanly with LLM output).
    */
-  static extractEntities(text: string, existing: Partial<ExtractedBantEntities> = {}): ExtractedBantEntities {
+  static extractEntities(
+    text: string,
+    existing: Partial<ExtractedBantEntities> = {}
+  ): ExtractedBantEntities {
     const lower = text.toLowerCase();
     const result: ExtractedBantEntities = {
-      bhk: existing.bhk || undefined,
-      locality: existing.locality || undefined,
-      budget: existing.budget || undefined,
-      purpose: existing.purpose || undefined,
-      timeline: existing.timeline || undefined,
-      loanNeeded: existing.loanNeeded || undefined,
+      bhk: existing.bhk && existing.bhk !== "—" ? existing.bhk : undefined,
+      locality: existing.locality && existing.locality !== "—" ? existing.locality : undefined,
+      budget: existing.budget && existing.budget !== "—" ? existing.budget : undefined,
+      purpose: existing.purpose && existing.purpose !== "—" ? existing.purpose : undefined,
+      timeline: existing.timeline && existing.timeline !== "—" ? existing.timeline : undefined,
+      loanNeeded: existing.loanNeeded && existing.loanNeeded !== "—" ? existing.loanNeeded : undefined,
       siteVisitSlot: existing.siteVisitSlot || undefined,
-      score: existing.score || 40,
+      score: existing.score || 25,
       isQualified: false,
       recommendedAction: "Follow-up Next Week",
     };
 
-    // 1. Detect BHK
     if (lower.includes("1 bhk") || lower.includes("1bhk") || lower.includes("one bhk")) result.bhk = "1 BHK";
     else if (lower.includes("2 bhk") || lower.includes("2bhk") || lower.includes("two bhk")) result.bhk = "2 BHK";
     else if (lower.includes("3 bhk") || lower.includes("3bhk") || lower.includes("three bhk")) result.bhk = "3 BHK";
@@ -57,7 +344,6 @@ export class AiVoiceQualificationEngine {
     else if (lower.includes("plot") || lower.includes("land")) result.bhk = "Residential Plot";
     else if (lower.includes("shop") || lower.includes("commercial") || lower.includes("office")) result.bhk = "Commercial Shop";
 
-    // 2. Detect Locality
     if (lower.includes("baner")) result.locality = "Baner";
     else if (lower.includes("wakad")) result.locality = "Wakad";
     else if (lower.includes("hinjewadi")) result.locality = "Hinjewadi";
@@ -65,23 +351,17 @@ export class AiVoiceQualificationEngine {
     else if (lower.includes("hadapsar")) result.locality = "Hadapsar";
     else if (lower.includes("lonavala") || lower.includes("khandala")) result.locality = "Lonavala";
 
-    // 3. Detect Budget (Crore / Lakh)
     const crMatch = text.match(/(\d+(\.\d+)?)\s*(cr|crore|karod)/i);
     const lakhMatch = text.match(/(\d+(\.\d+)?)\s*(l|lac|lakh)/i);
-    if (crMatch) {
-      result.budget = `₹${crMatch[1]} Cr`;
-    } else if (lakhMatch) {
-      result.budget = `₹${lakhMatch[1]} L`;
-    }
+    if (crMatch) result.budget = `₹${crMatch[1]} Cr`;
+    else if (lakhMatch) result.budget = `₹${lakhMatch[1]} L`;
 
-    // 4. Purpose (Self-Use vs Investment)
     if (lower.includes("family") || lower.includes("rahenge") || lower.includes("self") || lower.includes("rehna")) {
       result.purpose = "Self-Use (End User)";
     } else if (lower.includes("invest") || lower.includes("rent") || lower.includes("rental") || lower.includes("kiraya")) {
       result.purpose = "Investment / Rental Yield";
     }
 
-    // 5. Timeline / Possession
     if (lower.includes("immediate") || lower.includes("ready") || lower.includes("turant") || lower.includes("jaldi")) {
       result.timeline = "Ready to Move (Immediate)";
     } else if (lower.includes("under construction") || lower.includes("next year") || lower.includes("2026") || lower.includes("2027")) {
@@ -90,14 +370,12 @@ export class AiVoiceQualificationEngine {
       result.timeline = "Exploring / > 6 Months";
     }
 
-    // 6. Financing / Home Loan
     if (lower.includes("loan") || lower.includes("emi") || lower.includes("bank")) {
       result.loanNeeded = "Yes (Bank Home Loan)";
     } else if (lower.includes("cash") || lower.includes("self funded") || lower.includes("downpayment ready")) {
       result.loanNeeded = "No (Self-Funded)";
     }
 
-    // 7. Site Visit Intent
     if (lower.includes("saturday") || lower.includes("shanivar")) {
       result.siteVisitSlot = "Saturday 11:30 AM";
     } else if (lower.includes("sunday") || lower.includes("ravivar")) {
@@ -106,8 +384,7 @@ export class AiVoiceQualificationEngine {
       result.siteVisitSlot = "This Weekend";
     }
 
-    // Compute Qualification Score (BANT Model)
-    let score = 25; // Base score for having an active conversation
+    let score = 25;
     if (result.bhk) score += 15;
     if (result.locality) score += 15;
     if (result.budget) score += 15;
@@ -118,9 +395,7 @@ export class AiVoiceQualificationEngine {
     result.score = Math.min(100, score);
     result.isQualified = result.score >= 70;
 
-    if (result.siteVisitSlot) {
-      result.recommendedAction = "Schedule Site Visit";
-    } else if (result.isQualified) {
+    if (result.siteVisitSlot || result.isQualified) {
       result.recommendedAction = "Schedule Site Visit";
     } else if (result.budget && result.bhk) {
       result.recommendedAction = "Send WhatsApp Brochure";
@@ -131,49 +406,96 @@ export class AiVoiceQualificationEngine {
     return result;
   }
 
-  /**
-   * Generates next natural spoken conversational turn
-   */
   static generateResponse(params: VoiceSimulationParams, entities: ExtractedBantEntities): string {
     const text = params.userMessage.toLowerCase();
     const isHindi = params.language === "Hindi" || params.language.includes("Hinglish");
 
-    // Objection Handling: Budget Constraint
     if (text.includes("kam budget") || text.includes("expensive") || text.includes("mehenga") || text.includes("price high")) {
       return isHindi
-        ? "Main samajh sakti hoon! Hamare paas builder ka 10:90 flexible payment plan aur attractive spot discount bhi chal raha hai jisme monthly burden kam ho jata hai. Kya main exact payment breakdown WhatsApp par share karoon?"
-        : "I completely understand! We currently have a 10:90 construction-linked payment plan and special pre-launch festive pricing. Would you like me to WhatsApp the detailed cost sheet?";
+        ? "Main samajh sakti hoon! Hamare paas builder ka 10:90 flexible payment plan aur attractive spot discount bhi chal raha hai. Kya main exact payment breakdown WhatsApp par share karoon?"
+        : "I completely understand! We currently have a 10:90 construction-linked payment plan and flexible milestone pricing. Would you like me to WhatsApp the detailed cost sheet?";
     }
 
-    // Objection Handling: Busy / Not right time
     if (text.includes("busy") || text.includes("baad mein") || text.includes("meeting") || text.includes("drive")) {
       return isHindi
         ? "Ji bilkul! Main aapko disturb nahi karungi. Main property ki PDF brochure WhatsApp kar deti hoon. Kya aaj shaam 6 baje ya kal subah 11 baje baat karna convenient hoga?"
-        : "Certainly, I won't take your time right now. I will WhatsApp you the high-resolution brochure right away. Could I schedule a quick follow-up for 6:00 PM today?";
+        : "Certainly, I won't take your time right now. I will WhatsApp you the brochure right away. Could I schedule a quick follow-up for 6:00 PM today?";
     }
 
-    // Site Visit Scheduling Turn
     if (entities.siteVisitSlot || text.includes("visit") || text.includes("dekhna") || text.includes("site")) {
       return isHindi
-        ? `Bahut badhiya! Maine aapka slot ${entities.siteVisitSlot || "aane wale Saturday"} ke liye tentatively mark kar diya hai. Hamari team aapke liye complimentary cab pickup arrange karegi. Kya location pin WhatsApp kar doon?`
-        : `Excellent! I have tentatively blocked your walkthrough for ${entities.siteVisitSlot || "this Saturday"}. Our project sales manager will personally host you. Shall I send the Google Maps pin via WhatsApp?`;
+        ? `Bahut badhiya! Maine aapka slot ${entities.siteVisitSlot || "aane wale Saturday"} ke liye tentatively mark kar diya hai. Kya location pin WhatsApp kar doon?`
+        : `Excellent! I have tentatively blocked your walkthrough for ${entities.siteVisitSlot || "this Saturday"}. Shall I send the Google Maps pin via WhatsApp?`;
     }
 
-    // Property Matching Turn
     if (entities.bhk && entities.locality) {
       return isHindi
-        ? `Shandar! ${entities.locality} mein hamare paas ${entities.bhk} ke exclusive options available hain ${entities.budget ? `aapke ${entities.budget} budget mein` : "prime location par"}. Kya aap end-use family ke liye plan kar rahe hain ya investment purpose hai?`
-        : `Great choice! We have high-demand ${entities.bhk} inventory in ${entities.locality} ${entities.budget ? `matching your ${entities.budget} budget` : ""}. Are you planning for personal family residence or rental investment?`;
+        ? `Shandar! ${entities.locality} mein hamare paas ${entities.bhk} ke options available hain ${entities.budget ? `aapke ${entities.budget} budget mein` : "prime location par"}. Kya aap family self-use ke liye plan kar rahe hain ya investment purpose hai?`
+        : `Great choice! We have ${entities.bhk} inventory in ${entities.locality} ${entities.budget ? `matching your ${entities.budget} budget` : ""}. Are you planning for personal residence or investment?`;
     }
 
-    // Default conversational continuation
     return isHindi
-      ? "Ji bilkul! Aapke requirement ke mutabiq best inventory filter karne ke liye, kya aap batayenge ki aapka possession timeline kab tak ka hai — ready-to-move ya 1-2 saal mein chalega?"
-      : "Understood! To help our team show you the best available units, could you share whether you prefer an immediate ready-to-move flat or an under-construction project?";
+      ? "Ji bilkul! Aapke requirement ke mutabiq best inventory filter karne ke liye, kya aap batayenge ki aapka possession timeline kab tak ka hai — ready-to-move ya under-construction chalega?"
+      : "Understood! To help our team show you the best available units, could you share whether you prefer ready-to-move or under-construction options?";
   }
 
   /**
-   * Persists qualification outcome to Supabase Lead and Activity Timeline
+   * Executes one conversational qualification turn using configured LLM provider.
+   * Throws AiVoiceConfigError in production if unconfigured; returns clearly labelled dev_mock in dev.
+   */
+  static async generateQualificationTurn(
+    params: VoiceSimulationParams
+  ): Promise<VoiceTurnGenerationResult> {
+    const cfg = getAiVoiceProviderConfig();
+    const deterministicEntities = this.extractEntities(
+      params.userMessage,
+      params.existingEntities || {}
+    );
+
+    if (!cfg.llm.configured || !cfg.llm.apiKey) {
+      if (process.env.NODE_ENV === "production") {
+        throw new AiVoiceConfigError("AI voice not configured");
+      }
+
+      const devResponse = this.generateResponse(params, deterministicEntities);
+      return {
+        aiResponse: `[DEV MOCK] ${devResponse}`,
+        entities: deterministicEntities,
+        provider: "dev_mock",
+        mock: true,
+      };
+    }
+
+    const llm = new HttpLlmProvider(cfg.llm.provider, cfg.llm.apiKey);
+    const live = await llm.generateTurn(params);
+
+    const merged: ExtractedBantEntities = {
+      ...deterministicEntities,
+      ...Object.fromEntries(
+        Object.entries(live.entities || {}).filter(
+          ([, v]) => v !== undefined && v !== null && v !== ""
+        )
+      ),
+      score: Math.max(
+        0,
+        Math.min(100, Math.round(live.entities?.score ?? deterministicEntities.score))
+      ),
+      isQualified: live.entities?.isQualified ?? deterministicEntities.isQualified,
+      recommendedAction:
+        live.entities?.recommendedAction || deterministicEntities.recommendedAction,
+    };
+
+    return {
+      aiResponse: live.aiResponse,
+      entities: merged,
+      provider: cfg.llm.provider,
+      mock: false,
+    };
+  }
+
+  /**
+   * Persists qualification outcome (score, summary, transcript) to Lead and Activity Timeline.
+   * Strictly scoped to `companyId` (from verified session) and throws if `count !== 1`.
    */
   static async persistQualificationOutcome(
     leadId: string,
@@ -181,49 +503,81 @@ export class AiVoiceQualificationEngine {
     entities: ExtractedBantEntities,
     transcript: string
   ) {
-    try {
-      // 1. If score >= 70, advance lead stage to Qualified
-      if (entities.isQualified) {
-        await db.lead.update({
-          where: { id: leadId },
-          data: {
-            status: entities.siteVisitSlot ? "Site visit scheduled" : "Qualified",
-            score: entities.score,
-          },
-        });
-      }
-
-      // 2. Log Chatter message
-      await db.chatterMessage.create({
-        data: {
-          leadId,
-          authorName: "AI Voice Qualification Studio",
-          authorRole: "AI_AGENT",
-          channel: "voice",
-          type: "qualification_report",
-          content: `🤖 **AI Voice Qualification Completed (Score: ${entities.score}/100)**\n- **BHK**: ${entities.bhk || "Unspecified"}\n- **Locality**: ${entities.locality || "Unspecified"}\n- **Budget**: ${entities.budget || "Unspecified"}\n- **Purpose**: ${entities.purpose || "Unspecified"}\n- **Timeline**: ${entities.timeline || "Unspecified"}\n- **Recommendation**: ${entities.recommendedAction}`,
-        },
-      });
-
-      // 3. Log CRM Activity
-      await db.crmActivity.create({
-        data: {
-          leadId,
-          type: "call",
-          summary: `AI Qualification Call - ${entities.isQualified ? "QUALIFIED" : "DISQUALIFIED"} (${entities.score} pts)`,
-          dueDate: new Date(),
-          status: "done",
-          assignedToName: "AI Telecaller",
-          doneAt: new Date(),
-          doneByName: "AI Voice Bot",
-          feedback: `Transcript summary: ${transcript.substring(0, 300)}...`,
-        },
-      });
-
-      return { success: true };
-    } catch (err: any) {
-      console.error("Failed to persist qualification to Supabase:", err);
-      return { success: false, error: err.message };
+    if (!leadId || !companyId) {
+      throw new Error("leadId and session companyId are required");
     }
+
+    const derivedStatus = entities.isQualified
+      ? entities.siteVisitSlot
+        ? "Site visit scheduled"
+        : "Qualified"
+      : "Contacted";
+
+    const validatedOutcome = QualificationOutcomeSchema.parse({
+      status: derivedStatus,
+      score: Math.round(entities.score),
+      isQualified: entities.isQualified,
+      recommendedAction: entities.recommendedAction,
+    });
+
+    const summaryText = `AI Voice Qualification (${validatedOutcome.score}/100, ${validatedOutcome.recommendedAction}): ${[
+      entities.bhk,
+      entities.locality,
+      entities.budget,
+      entities.timeline,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Requirements captured"}`;
+
+    const updated = await db.lead.updateMany({
+      where: { id: leadId, companyId },
+      data: {
+        ...(validatedOutcome.isQualified ? { status: validatedOutcome.status } : {}),
+        score: validatedOutcome.score,
+      },
+    });
+
+    if (updated.count !== 1) {
+      throw new Error("Lead not found in company");
+    }
+
+    await db.chatterMessage.create({
+      data: {
+        leadId,
+        authorName: "AI Voice Qualification Studio",
+        authorRole: "AI_AGENT",
+        channel: "voice",
+        type: "qualification_report",
+        content: `${summaryText}\nTranscript: ${transcript.substring(0, 1500)}`,
+      },
+    });
+
+    await db.leadActivity.create({
+      data: {
+        leadId,
+        type: "call",
+        title: `AI Voice Qualification (${validatedOutcome.score}/100)`,
+        description: `${summaryText} | ${transcript.substring(0, 800)}`,
+        operator: "AI Voice Studio",
+      },
+    });
+
+    await db.crmActivity.create({
+      data: {
+        leadId,
+        type: "call",
+        summary: `AI Qualification Call - ${
+          validatedOutcome.isQualified ? "QUALIFIED" : "CONTACTED"
+        } (${validatedOutcome.score} pts)`,
+        dueDate: new Date(),
+        status: "done",
+        assignedToName: "AI Telecaller",
+        doneAt: new Date(),
+        doneByName: "AI Voice Bot",
+        feedback: `Transcript summary: ${transcript.substring(0, 500)}`,
+      },
+    });
+
+    return { success: true };
   }
 }

@@ -37,7 +37,9 @@ export default function PublicPropertyDetailPage() {
     let active = true;
     async function load() {
       try {
-        const res = await fetch(`/api/properties/${encodeURIComponent(slug)}`, {
+        const companySlug = new URLSearchParams(window.location.search).get("companySlug");
+        const query = companySlug ? `?companySlug=${encodeURIComponent(companySlug)}` : "";
+        const res = await fetch(`/api/public/properties/${encodeURIComponent(slug)}${query}`, {
           cache: "no-store",
         });
         if (res.ok) {

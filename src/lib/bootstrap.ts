@@ -20,9 +20,12 @@ export async function bootstrapSuperAdmin(): Promise<{ success: boolean; message
   const name = process.env.SUPER_ADMIN_NAME?.trim() || "Platform Super Admin";
 
   if (!email || !password) {
+    const skipMsg =
+      "[Bootstrap] Skipped Super Admin creation (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD not configured).";
+    console.warn(skipMsg);
     return {
       success: true,
-      message: "[Bootstrap] Skipped Super Admin creation (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD not configured).",
+      message: skipMsg,
     };
   }
 
@@ -66,8 +69,8 @@ export async function bootstrapSuperAdmin(): Promise<{ success: boolean; message
     const msg = `[Bootstrap] Super Admin successfully bootstrapped: ${newAdmin.email} (ID: ${newAdmin.id}) with full platform permissions.`;
     console.log(msg);
     return { success: true, message: msg };
-  } catch (error: any) {
-    const errorMsg = `[Bootstrap] Error during Super Admin bootstrap: ${error?.message || error}`;
+  } catch (error: unknown) {
+    const errorMsg = `[Bootstrap] Error during Super Admin bootstrap: ${error instanceof Error ? error.message : String(error)}`;
     console.warn(errorMsg);
     return { success: false, message: errorMsg };
   }

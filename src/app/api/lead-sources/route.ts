@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
+import { handleTenantGuardError, requireAnyPermission } from "@/lib/tenant-guard";
 
 export async function GET() {
   try {
@@ -8,11 +9,12 @@ export async function GET() {
     if (!ctx) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    requireAnyPermission(ctx, ["campaigns:view", "leads:view_all", "leads:view_team", "leads:view_own"]);
 
     const [leads, campaigns, routes] = await Promise.all([
-      db.lead.findMany({ where: { companyId: ctx.companyId }, select: { source: true, campaignId: true } }),
-      db.campaign.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" } }),
-      db.numberRoute.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" } }),
+      db.lead.findMany({ where: { companyId: ctx.companyId }, select: { source: true, campaignId: true }, take: 500 }),
+      db.campaign.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" }, take: 100 }),
+      db.numberRoute.findMany({ where: { companyId: ctx.companyId }, orderBy: { createdAt: "desc" }, take: 100 }),
     ]);
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
@@ -79,6 +81,8 @@ export async function GET() {
       },
     });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to load lead sources:", error);
     return NextResponse.json(
       { success: false, error: "Failed to load lead sources" },
@@ -118,6 +122,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, source: route }, { status: 201 });
   } catch (error) {
+    const guarded = handleTenantGuardError(error);
+    if (guarded) return guarded;
     console.error("Failed to create lead source channel:", error);
     return NextResponse.json(
       { success: false, error: "Failed to add lead source" },

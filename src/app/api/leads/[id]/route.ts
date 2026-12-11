@@ -1,39 +1,111 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
-import { getCrmSessionContext, loadFullCrmBootstrap } from "@/lib/crm-db";
+import { handleAuthError, requireRole } from "@/lib/auth/guards";
+import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
+import { maskPhone } from "@/lib/mask";
+import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
+import { toJsonSafe } from "@/lib/serialize";
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const ctx = await getCrmSessionContext();
-    if (!ctx) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-    }
-
+    const session = await requireRole(...CANONICAL_ROLES);
+    const canViewAll =
+      hasPermission(session.role, "leads:view_all") ||
+      hasPermission(session.role, "leads:view_team");
+    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const isStaff = !canViewAll;
     const { id } = await params;
-    const bootstrap = await loadFullCrmBootstrap(ctx.companyId);
-    const lead = bootstrap.leads.find((l) => l.id === id);
 
-    if (!lead) {
+    const leadRow = await db.lead.findFirst({
+      where: { id, companyId: session.companyId },
+      select: {
+        id: true,
+        companyId: true,
+        contactId: true,
+        name: true,
+        mobile: true,
+        phone: true,
+        phoneE164: true,
+        email: true,
+        city: true,
+        bhk: true,
+        locality: true,
+        budgetPaise: true,
+        budgetDisplay: true,
+        score: true,
+        source: true,
+        status: true,
+        lostReason: true,
+        notes: true,
+        assignedTherapistId: true,
+        assignedAgentName: true,
+        createdAt: true,
+        updatedAt: true,
+        assignedTherapist: { select: { id: true, name: true } },
+        activities: { orderBy: { createdAt: "desc" }, take: 50 },
+        crmActivities: { orderBy: { dueDate: "asc" }, take: 50 },
+        chatterMessages: { orderBy: { createdAt: "asc" }, take: 50 },
+      },
+    });
+
+    if (!leadRow) {
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
 
-    const contact = lead.contactId
-      ? bootstrap.contacts.find((c) => c.id === lead.contactId)
-      : undefined;
+    if (isStaff) {
+      const isAssigned =
+        leadRow.assignedTherapistId === session.userId ||
+        (leadRow.assignedAgentName || "").toLowerCase().trim() ===
+          session.name.toLowerCase().trim();
+      if (!isAssigned) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
 
-    const activities = (bootstrap.activities || []).filter((a) => a.leadId === id);
+    const rawPhone = leadRow.phone || leadRow.phoneE164 || leadRow.mobile;
+    const visiblePhone = !canViewFullPhone ? maskPhone(rawPhone) : rawPhone;
+    const budgetPaiseVal =
+      leadRow.budgetPaise !== null && leadRow.budgetPaise !== undefined
+        ? toJsonSafe(leadRow.budgetPaise)
+        : parseBudgetToPaise(leadRow.budgetDisplay || "");
+    const budgetPaiseNum = Number(budgetPaiseVal) || 0;
+
+    const lead = {
+      id: leadRow.id,
+      tenantId: leadRow.companyId,
+      contactId: leadRow.contactId || undefined,
+      name: leadRow.name,
+      mobile: visiblePhone,
+      phone: visiblePhone,
+      email: leadRow.email || undefined,
+      budgetDisplay: leadRow.budgetDisplay || formatRupeeShort(budgetPaiseNum, true),
+      budgetPaise: budgetPaiseVal,
+      bhk: leadRow.bhk || "",
+      locality: leadRow.locality || "",
+      city: leadRow.city || "",
+      source: leadRow.source,
+      assignedAgent: leadRow.assignedAgentName || leadRow.assignedTherapist?.name || "Unassigned",
+      assignedAgentId: leadRow.assignedTherapistId || undefined,
+      status: leadRow.status,
+      lostReason: leadRow.lostReason || undefined,
+      score: leadRow.score,
+      notes: leadRow.notes || undefined,
+      createdAt: leadRow.createdAt.toISOString(),
+      updatedAt: leadRow.updatedAt.toISOString(),
+    };
 
     return NextResponse.json({
       lead,
-      contact,
-      activities,
-      crmActivities: bootstrap.crmActivities.filter((a) => a.leadId === id),
-      chatter: bootstrap.chatterMessages.filter((m) => m.leadId === id),
+      activities: leadRow.activities,
+      crmActivities: leadRow.crmActivities,
+      chatter: leadRow.chatterMessages,
     });
   } catch (error) {
+    const authRes = handleAuthError(error);
+    if (authRes) return authRes;
     console.error("Failed to fetch lead details:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

@@ -2,34 +2,31 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import db from "@/lib/db";
 import { comparePassword, getUserSession, signJWT } from "@/lib/auth-server";
-
-function isHttpsRequest(req: NextRequest): boolean {
-  const forwardedProto = req.headers.get("x-forwarded-proto");
-  if (forwardedProto) {
-    return forwardedProto.split(",")[0].trim() === "https";
-  }
-  return req.nextUrl.protocol === "https:";
-}
+import {
+  COMPANY_SESSION_DURATION_SECONDS,
+  COMPANY_SESSION_JWT_EXP,
+} from "@/lib/auth/session-config";
+import { checkLoginRateLimit, getActionClientIp } from "@/lib/rate-limit";
 
 /**
  * GET /api/auth/agent-session
  * Validates the HTTP-only `session` JWT cookie so client layouts can hydrate verified user state.
  */
 export async function GET() {
-  const payload = await getUserSession();
-  if (!payload || !payload.userId) {
+  const user = await getUserSession();
+  if (!user) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
 
   return NextResponse.json({
     authenticated: true,
     user: {
-      id: String(payload.userId),
-      name: String(payload.name || payload.email || ""),
-      email: String(payload.email || ""),
-      role: String(payload.role || "SALES_AGENT"),
-      companyId: payload.companyId ? String(payload.companyId) : undefined,
-      companySlug: payload.companySlug ? String(payload.companySlug) : undefined,
+      id: user.userId,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      companyId: user.companyId,
+      companySlug: user.companySlug,
     },
   });
 }
@@ -54,6 +51,23 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedEmail = email.toLowerCase().trim();
+    const ipAddress = await getActionClientIp();
+    const rate = await checkLoginRateLimit({
+      scope: "company_login",
+      identifier: normalizedEmail,
+      ipAddress,
+      maxAttempts: 5,
+      windowMinutes: 10,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many login attempts. Please wait 10 minutes and try again." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds || 600) },
+        }
+      );
+    }
 
     const dbUser = await db.user.findUnique({
       where: { email: normalizedEmail },
@@ -67,18 +81,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (dbUser.company?.status === "Suspended") {
-      return NextResponse.json(
-        { success: false, error: "This organization workspace is suspended." },
-        { status: 403 }
-      );
-    }
-
     const passwordMatches = await comparePassword(password, dbUser.password);
     if (!passwordMatches) {
       return NextResponse.json(
         { success: false, error: "Invalid email or password." },
         { status: 401 }
+      );
+    }
+
+    if (dbUser.company?.status !== "Active") {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "COMPANY_SUSPENDED",
+          error: "This organization workspace is suspended or inactive.",
+        },
+        { status: 403 }
       );
     }
 
@@ -91,16 +109,16 @@ export async function POST(req: NextRequest) {
         companyId: dbUser.companyId,
         companySlug: dbUser.company.slug,
       },
-      "7d"
+      COMPANY_SESSION_JWT_EXP
     );
 
     const cookieStore = await cookies();
     cookieStore.set("session", token, {
       httpOnly: true,
-      secure: isHttpsRequest(req),
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: COMPANY_SESSION_DURATION_SECONDS,
     });
 
     return NextResponse.json({

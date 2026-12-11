@@ -190,7 +190,7 @@ export async function registerCompanyWithAdmin(input: RegisterCompanyWithAdminIn
         name: admin.name,
         email: normalizedAdminEmail,
         password: hashedPassword,
-        role: "COMPANY_ADMIN",
+        role: "ADMIN",
         companyId: company.id,
       },
     });
@@ -259,31 +259,37 @@ export async function getCompanyBySlug(slug: string) {
     return company;
   }
 
-  // 3. Fallback to static mock companies for development/seeded templates
-  const staticCompany = await getStaticCompanyBySlug(normalizedSlug);
-  if (staticCompany) {
-    return {
-      id: staticCompany.id,
-      name: staticCompany.name,
-      slug: staticCompany.slug,
-      email: staticCompany.email || null,
-      phone: staticCompany.phone || null,
-      status: "Active",
-    };
+  // 3. Fallback to static mock companies ONLY in non-production development
+  if (process.env.NODE_ENV !== "production") {
+    const staticCompany = await getStaticCompanyBySlug(normalizedSlug);
+    if (staticCompany) {
+      return {
+        id: staticCompany.id,
+        name: staticCompany.name,
+        slug: staticCompany.slug,
+        email: staticCompany.email || null,
+        phone: staticCompany.phone || null,
+        status: "Active",
+      };
+    }
   }
 
   return null;
 }
 
 /**
- * Ensures a company exists in the database, seeding from static configuration if required.
+ * Ensures a company exists in the database, seeding from static configuration ONLY in development.
  */
 export async function ensureCompanyExists(slug: string) {
   const normalizedSlug = slug.toLowerCase().trim();
 
-  let company = await getCompanyBySlug(normalizedSlug);
+  const company = await getCompanyBySlug(normalizedSlug);
   if (company) {
     return company;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(`Company or project with slug "${slug}" not found in system.`);
   }
 
   const staticConfig = await getStaticCompanyBySlug(normalizedSlug);

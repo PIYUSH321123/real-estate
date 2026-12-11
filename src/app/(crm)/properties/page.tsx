@@ -116,7 +116,7 @@ export default function PropertiesPage() {
     return matchLeadsForProperty(matchedProperty, leads)
   }, [matchedProperty, leads])
 
-  const handleAddProperty = (e: React.FormEvent) => {
+  const handleAddProperty = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim() || !locality.trim()) return
 
@@ -147,20 +147,51 @@ export default function PropertiesPage() {
       description: description.trim() || undefined,
     })
 
-    setTitle("")
-    setBuilder("")
-    setDescription("")
-    setDialogOpen(false)
-
-    toast.success("Property Added to Catalog", {
-      description: `${newProp.title} (${newProp.locality}) is now available across your agency team.`,
-    })
-
-    fetch("/api/properties", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newProp),
-    }).catch(() => {})
+    try {
+      const res = await fetch("/api/properties", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: newProp.title,
+          locality: newProp.locality,
+          city: newProp.city,
+          slug: newProp.slug,
+          bhk: newProp.bhk,
+          price: newProp.price,
+          priceDisplay: newProp.priceDisplay,
+          sqft: newProp.sqft,
+          status: newProp.status,
+          type: newProp.type,
+          builder: newProp.builder,
+          possessionDate: newProp.possessionDate,
+          ...(newProp.imageUrl ? { imageUrl: newProp.imageUrl } : {}),
+          ...(newProp.reraNumber ? { reraNumber: newProp.reraNumber } : {}),
+          amenities: newProp.amenities,
+          ...(newProp.description ? { description: newProp.description } : {}),
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        store.properties = store.properties.filter((p) => p.id !== newProp.id)
+        store.emit()
+        toast.error("Failed to save property", {
+          description: payload.error || "Please verify property details.",
+        })
+        return
+      }
+      await store.syncFromServer(true)
+      setTitle("")
+      setBuilder("")
+      setDescription("")
+      setDialogOpen(false)
+      toast.success("Property Added to Catalog", {
+        description: `${newProp.title} (${newProp.locality}) is now available across your agency team.`,
+      })
+    } catch {
+      store.properties = store.properties.filter((p) => p.id !== newProp.id)
+      store.emit()
+      toast.error("Network error while adding property")
+    }
   }
 
   const handleShareWhatsApp = (property: Property) => {

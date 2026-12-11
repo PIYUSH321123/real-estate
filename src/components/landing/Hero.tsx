@@ -17,7 +17,7 @@ export function Hero({ propertyCount = 6, onOpenVisitModal }: HeroProps) {
       <div className="gh-hero-bg" aria-hidden="true">
         <img
           src="/properties/hero-luxury-residence.jpg?v=2"
-          alt="Luxury modern Pune residence at golden hour"
+          alt={`Luxury modern ${SITE_CONFIG.city} residence at golden hour`}
           loading="eager"
           decoding="async"
           className="w-full h-full object-cover object-center block"
@@ -31,14 +31,21 @@ export function Hero({ propertyCount = 6, onOpenVisitModal }: HeroProps) {
         <div className="gh-hero-content">
           <span className="gh-rera-pill">
             <i aria-hidden="true" />
-            MahaRERA Reg. {SITE_CONFIG.rera.number} · {SITE_CONFIG.brokerageClaim.badgeText}
+            {SITE_CONFIG.rera.number
+              ? `${SITE_CONFIG.rera.authority} Reg. ${SITE_CONFIG.rera.number} · `
+              : ""}
+            {SITE_CONFIG.brokerageClaim.badgeText}
           </span>
 
-          <h1>Pune homes you can walk through this weekend.</h1>
+          <h1>{SITE_CONFIG.city} homes you can walk through this weekend.</h1>
 
           <p className="gh-lede">
-            Handpicked 2, 3 and 4 BHK homes in Baner, Wakad, Kharadi and Hinjewadi.
-            Developer pricing, registered projects and a free cab to every site visit.
+            Handpicked 2, 3 and 4 BHK homes in{" "}
+            {SITE_CONFIG.areas.slice(0, 4).map((a) => a.name).join(", ")}. Developer pricing,
+            registered projects
+            {SITE_CONFIG.perks.freeCabVisits
+              ? " and a complimentary cab to every site visit."
+              : " and guided weekend site visits."}
           </p>
 
           <div className="gh-hero-cta">

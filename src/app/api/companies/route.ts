@@ -1,15 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireSuperAdmin } from "@/lib/auth/admin-guard";
+import { handleAuthError } from "@/lib/auth/guards";
 import { createCompanySchema } from "@/lib/validations/company";
 import { createCompany } from "@/services/company.service";
 
+const strictCreateCompanySchema = createCompanySchema.strict();
+
 /**
- * Next.js Route Handler for POST /api/companies
+ * Next.js Route Handler for POST /api/companies (SUPER_ADMIN only)
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    await requireSuperAdmin();
 
-    const validationResult = createCompanySchema.safeParse(body);
+    const body = await request.json().catch(() => null);
+    const validationResult = strictCreateCompanySchema.safeParse(body);
 
     if (!validationResult.success) {
       return NextResponse.json(
@@ -32,17 +37,25 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
-    if (error.statusCode === 400) {
+  } catch (error: unknown) {
+    const authRes = handleAuthError(error);
+    if (authRes) return authRes;
+
+    const errObj =
+      typeof error === "object" && error !== null
+        ? (error as { statusCode?: number; message?: string; errors?: unknown })
+        : {};
+    if (errObj.statusCode === 400) {
       return NextResponse.json(
         {
           success: false,
-          message: error.message,
-          errors: error.errors,
+          message: errObj.message || "Validation failed",
+          errors: errObj.errors,
         },
         { status: 400 }
       );
     }
+
     console.error("Error creating company via API route:", error);
     return NextResponse.json(
       {

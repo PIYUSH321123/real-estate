@@ -6,58 +6,32 @@ export interface CreateBranchInput {
 }
 
 /**
- * Retrieves all branches for a company.
+ * Retrieves all branches strictly scoped to `companyId`.
  */
-export async function getBranchesByCompanySlug(companySlug: string) {
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    const error: any = new Error("Company not found.");
-    error.statusCode = 404;
-    throw error;
-  }
-
-  const branches = await db.branch.findMany({
-    where: { companyId: company.id },
+export async function getBranchesByCompanyId(companyId: string) {
+  return await db.branch.findMany({
+    where: { companyId },
     orderBy: { createdAt: "asc" },
   });
-
-  return branches;
 }
 
 /**
- * Creates a new branch for a company.
+ * Creates a new branch strictly scoped to `companyId`.
  */
-export async function createBranch(companySlug: string, input: CreateBranchInput) {
+export async function createBranchForCompany(companyId: string, input: CreateBranchInput) {
   const { name, address } = input;
 
-  if (!companySlug || !name) {
-    const error: any = new Error("Missing required fields (companySlug, name).");
+  if (!companyId || !name?.trim()) {
+    const error = new Error("Missing required field: name.") as Error & { statusCode?: number };
     error.statusCode = 400;
     throw error;
   }
 
-  const normalizedSlug = companySlug.toLowerCase().trim();
-  const company = await db.company.findUnique({
-    where: { slug: normalizedSlug },
-  });
-
-  if (!company) {
-    const error: any = new Error("Company not found.");
-    error.statusCode = 404;
-    throw error;
-  }
-
-  const newBranch = await db.branch.create({
+  return await db.branch.create({
     data: {
-      companyId: company.id,
-      name,
-      address: address || null,
+      companyId,
+      name: name.trim(),
+      address: address?.trim() || null,
     },
   });
-
-  return newBranch;
 }

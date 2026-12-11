@@ -65,7 +65,7 @@ export default function StaffManagementPage() {
     const [name, setName] = useState("")
     const [email, setEmail] = useState("")
     const [password, setPassword] = useState("")
-    const [role, setRole] = useState("STAFF")
+    const [role, setRole] = useState("SALES_AGENT")
     const [branchId, setBranchId] = useState("")
     const [address, setAddress] = useState("")
 
@@ -75,7 +75,7 @@ export default function StaffManagementPage() {
             const data = await res.json()
             if (data.success) {
                 setBranches(data.branches)
-                if (data.branches.length === 0) {
+                if (data.branches.length === 0 && process.env.NODE_ENV !== "production") {
                     await seedDefaultBranches()
                 } else if (!branchId && data.branches[0]) {
                     setBranchId(data.branches[0].id)
@@ -183,7 +183,7 @@ export default function StaffManagementPage() {
                     setName("")
                     setEmail("")
                     setPassword("")
-                    setRole("STAFF")
+                    setRole("SALES_AGENT")
                     setBranchId(branches[0]?.id || "")
                     setAddress("")
                     setDialogOpen(false)
@@ -268,7 +268,7 @@ export default function StaffManagementPage() {
             header: "System Access Role",
             cell: ({ row }) => {
                 const role = row.getValue("role") as string
-                const isAdmin = role === "COMPANY_ADMIN"
+                const isAdmin = role === "ADMIN"
                 return (
                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
                         isAdmin 
@@ -363,7 +363,7 @@ export default function StaffManagementPage() {
                                         id="branchName"
                                         value={newBranchName}
                                         onChange={(e) => setNewBranchName(e.target.value)}
-                                        placeholder="e.g. Pune - Koregaon Park"
+                                        placeholder="Branch name"
                                         required
                                         className="h-9 text-xs"
                                     />
@@ -374,7 +374,7 @@ export default function StaffManagementPage() {
                                         id="branchAddress"
                                         value={newBranchAddress}
                                         onChange={(e) => setNewBranchAddress(e.target.value)}
-                                        placeholder="e.g. North Main Road, Koregaon Park, Pune"
+                                        placeholder="Street address and city"
                                         className="h-9 text-xs"
                                     />
                                 </div>
@@ -416,7 +416,7 @@ export default function StaffManagementPage() {
                         <DialogHeader>
                             <DialogTitle className="text-lg font-bold text-foreground">Register New Staff Member</DialogTitle>
                             <DialogDescription className="text-xs text-muted-foreground">
-                                Enter details to create a staff user account. Therapists should be registered with the "STAFF" role.
+                                Enter details to create a staff user account with one of the 6 canonical CRM roles.
                             </DialogDescription>
                         </DialogHeader>
 
@@ -472,8 +472,12 @@ export default function StaffManagementPage() {
                                                 <SelectValue placeholder="Select role" />
                                             </SelectTrigger>
                                             <SelectContent>
-                                                <SelectItem value="STAFF" className="text-xs cursor-pointer">Therapist (STAFF)</SelectItem>
-                                                <SelectItem value="COMPANY_ADMIN" className="text-xs cursor-pointer">Clinic Admin (COMPANY_ADMIN)</SelectItem>
+                                                <SelectItem value="SALES_AGENT" className="text-xs cursor-pointer">Sales Agent (SALES_AGENT)</SelectItem>
+                                                <SelectItem value="SALES_MANAGER" className="text-xs cursor-pointer">Sales Manager (SALES_MANAGER)</SelectItem>
+                                                <SelectItem value="TELECALLER" className="text-xs cursor-pointer">Telecaller (TELECALLER)</SelectItem>
+                                                <SelectItem value="MARKETING" className="text-xs cursor-pointer">Marketing (MARKETING)</SelectItem>
+                                                <SelectItem value="CHANNEL_PARTNER" className="text-xs cursor-pointer">Channel Partner (CHANNEL_PARTNER)</SelectItem>
+                                                <SelectItem value="ADMIN" className="text-xs cursor-pointer">Admin (ADMIN)</SelectItem>
                                             </SelectContent>
                                         </Select>
                                     </div>

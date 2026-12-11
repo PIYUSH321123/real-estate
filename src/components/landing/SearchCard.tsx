@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SITE_CONFIG } from "@/config/site-config";
 
 interface SearchCardProps {
   areas: string[];
@@ -61,12 +62,12 @@ export function SearchCard({
             id="s-area"
             value={area}
             onChange={(e) => setArea(e.target.value)}
-            aria-label="Filter by locality in Pune"
+            aria-label={`Filter by locality in ${SITE_CONFIG.city}`}
           >
-            <option value="any">All areas (Pune)</option>
+            <option value="any">All areas ({SITE_CONFIG.city})</option>
             {areas.map((a) => (
               <option key={a} value={a}>
-                {a}, Pune
+                {a}, {SITE_CONFIG.city}
               </option>
             ))}
           </select>

@@ -3,16 +3,14 @@
 import * as React from "react";
 import { Property } from "@/types/real-estate";
 import { submitWebsiteLead } from "@/lib/services/lead-service";
+import { SITE_CONFIG } from "@/config/site-config";
 import {
   CheckCircle2,
-  Clock,
   KeyRound,
   Lock,
-  MapPin,
   Phone,
   ShieldCheck,
   Sparkles,
-  User,
   UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -32,37 +30,55 @@ export function VisitModal({
   selectedPropertyId,
   onSelectPropertyId,
 }: VisitModalProps) {
-  // Authentication State
+  // Authentication State (backed by httpOnly `buyer_session` cookie via /api/me)
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [authStep, setAuthStep] = React.useState<"details" | "otp">("details");
   const [enteredOtp, setEnteredOtp] = React.useState("");
+  const [sendingOtp, setSendingOtp] = React.useState(false);
+  const [verifyingOtp, setVerifyingOtp] = React.useState(false);
 
   // Form Fields
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  const [verifiedBuyer, setVerifiedBuyer] = React.useState<{ name: string; phone: string } | null>(
+    null
+  );
   const [project, setProject] = React.useState(selectedPropertyId || (properties[0]?.id ?? ""));
-  const [day, setDay] = React.useState("This Saturday");
-  const [cabPickupLocality, setCabPickupLocality] = React.useState("Baner / Home Pickup");
+  const [day, setDay] = React.useState("This Saturday (11:30 AM)");
+  const [cabPickupLocality, setCabPickupLocality] = React.useState(
+    SITE_CONFIG.areas[0] ? `${SITE_CONFIG.areas[0].name} / Home Pickup` : ""
+  );
   const [consent, setConsent] = React.useState(true);
   const [honeypot, setHoneypot] = React.useState("");
   const [errorMsg, setErrorMsg] = React.useState("");
   const [okMsg, setOkMsg] = React.useState("");
   const [isSubmitting, setIsSubmitting] = React.useState(false);
 
-  // Check existing buyer authentication on load
-  React.useEffect(() => {
+  const loadAuthenticatedBuyer = React.useCallback(async () => {
     try {
-      const stored = localStorage.getItem("gharsetu_buyer_user");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && parsed.verified && parsed.mobile) {
-          setIsAuthenticated(true);
-          setName(parsed.name || "");
-          setPhone(parsed.mobile || "");
-        }
+      const res = await fetch("/api/me", { credentials: "include", cache: "no-store" });
+      if (!res.ok) {
+        setIsAuthenticated(false);
+        setVerifiedBuyer(null);
+        return;
       }
-    } catch {}
-  }, [open]);
+      const data = await res.json();
+      if (data?.name && data?.phone) {
+        setVerifiedBuyer({ name: data.name, phone: data.phone });
+        setName(data.name);
+        setPhone(data.phone);
+        setIsAuthenticated(true);
+      }
+    } catch {
+      setIsAuthenticated(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (open) {
+      void loadAuthenticatedBuyer();
+    }
+  }, [open, loadAuthenticatedBuyer]);
 
   React.useEffect(() => {
     if (selectedPropertyId) {
@@ -101,8 +117,8 @@ export function VisitModal({
     return cleanPhone;
   };
 
-  // Step 1: Send OTP simulation
-  const handleSendOtp = (e: React.FormEvent) => {
+  // Step 1: Send OTP via /api/otp/send
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg("");
 
@@ -118,54 +134,97 @@ export function VisitModal({
       return;
     }
 
-    setAuthStep("otp");
-    setEnteredOtp("1234"); // Auto-filled for instant verification convenience
-    toast.info("Verification OTP Sent", {
-      description: `A 4-digit code (1234) has been sent to +91 ${cleanPhone}.`,
-    });
+    setSendingOtp(true);
+    try {
+      const res = await fetch("/api/otp/send", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: `+91${cleanPhone}` }),
+      });
+      const json = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setErrorMsg(json.error || "Unable to send verification code. Please try again.");
+        return;
+      }
+
+      setAuthStep("otp");
+      setEnteredOtp("");
+      toast.info("Verification OTP Sent", {
+        description: `Enter the verification code sent to +91 ${cleanPhone}.`,
+      });
+    } catch {
+      setErrorMsg("Network error while sending OTP. Please try again.");
+    } finally {
+      setSendingOtp(false);
+    }
   };
 
-  // Step 1B: Verify OTP
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  // Step 2: Verify OTP via /api/otp/verify
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enteredOtp.trim() !== "1234" && enteredOtp.trim().length !== 4) {
-      setErrorMsg("Invalid OTP code. Please enter 1234 for testing.");
+    setErrorMsg("");
+
+    const cleanPhone = validatePhone(phone);
+    if (!cleanPhone) {
+      setErrorMsg("Please enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+    const cleanCode = enteredOtp.trim();
+    if (!/^\d{4,8}$/.test(cleanCode)) {
+      setErrorMsg("Please enter the numeric verification code.");
       return;
     }
 
-    const cleanPhone = validatePhone(phone) || phone;
-    const buyerSession = {
-      name: name.trim(),
-      mobile: cleanPhone,
-      verified: true,
-      authenticatedAt: new Date().toISOString(),
-    };
-
+    setVerifyingOtp(true);
     try {
-      localStorage.setItem("gharsetu_buyer_user", JSON.stringify(buyerSession));
-    } catch {}
+      const res = await fetch("/api/otp/verify", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: `+91${cleanPhone}`,
+          code: cleanCode,
+          name: name.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
 
-    setIsAuthenticated(true);
-    setErrorMsg("");
-    toast.success("Identity Authenticated!", {
-      description: `Welcome, ${name.trim()}! Please confirm your free AC cab site visit details.`,
-    });
+      if (!res.ok) {
+        setErrorMsg(json.error || "Invalid verification code. Please try again.");
+        return;
+      }
+
+      await loadAuthenticatedBuyer();
+      setIsAuthenticated(true);
+      setErrorMsg("");
+      toast.success("Phone Verified!", {
+        description: `Welcome, ${name.trim()}! Please confirm your site visit schedule.`,
+      });
+    } catch {
+      setErrorMsg("Network error while verifying OTP. Please try again.");
+    } finally {
+      setVerifyingOtp(false);
+    }
   };
 
-  // Switch/Reset user
-  const handleSwitchUser = () => {
+  // Switch/Reset user via DELETE /api/me
+  const handleSwitchUser = async () => {
     try {
-      localStorage.removeItem("gharsetu_buyer_user");
+      await fetch("/api/me", { method: "DELETE", credentials: "include" });
     } catch {}
     setIsAuthenticated(false);
+    setVerifiedBuyer(null);
     setAuthStep("details");
     setName("");
     setPhone("");
+    setEnteredOtp("");
     setOkMsg("");
     setErrorMsg("");
   };
 
-  // Step 2: Submit Authenticated Site Visit
+  // Step 3: Submit Authenticated Site Visit
   const handleVisitSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consent) {
@@ -178,25 +237,29 @@ export function VisitModal({
     setOkMsg("");
 
     const chosenProp = properties.find((p) => p.id === project || p.slug === project);
+    const activeName = verifiedBuyer?.name || name.trim();
+    const activePhone = verifiedBuyer?.phone || phone;
 
     try {
       const res = await submitWebsiteLead({
-        name: name.trim(),
-        mobile: phone,
+        name: activeName,
+        mobile: activePhone,
         propertyId: chosenProp?.id || project,
-        propertyTitle: chosenProp?.title || "Pune Property Inquiry",
-        locality: chosenProp?.locality || "Pune",
+        propertyTitle: chosenProp?.title || `${SITE_CONFIG.city} Property Inquiry`,
+        locality: chosenProp?.locality || SITE_CONFIG.city,
         bhk: chosenProp?.bhk || "3 BHK",
         preferredDay: day,
         inquiryType: "visit",
-        notes: `Pickup: ${cabPickupLocality} · Buyer Verified with OTP`,
+        notes: SITE_CONFIG.perks.freeCabVisits
+          ? `Pickup: ${cabPickupLocality} · Buyer Verified with OTP`
+          : `Buyer Verified with OTP`,
         honeypot,
       });
 
       if (res.success) {
-        const msg = `Booking Confirmed! Free private AC cab scheduled for ${
-          chosenProp?.title || "the property"
-        } on ${day}. An agent will WhatsApp your driver details.`;
+        const msg = SITE_CONFIG.perks.freeCabVisits
+          ? `Booking Confirmed! Cab & visit scheduled for ${chosenProp?.title || "the property"} on ${day}. An agent will WhatsApp your details.`
+          : `Booking Confirmed! Site visit scheduled for ${chosenProp?.title || "the property"} on ${day}. An advisor will confirm on WhatsApp.`;
         setOkMsg(msg);
         toast.success("Site Visit Reserved!", { description: msg });
       } else {
@@ -228,16 +291,21 @@ export function VisitModal({
             <div className="flex items-center gap-2 mb-1">
               <span className="text-[11px] font-bold text-[#5EEAD4] uppercase tracking-wider flex items-center gap-1">
                 <ShieldCheck className="size-3.5" />
-                MahaRERA Protected · 0% Buyer Brokerage
+                {SITE_CONFIG.rera.number ? `${SITE_CONFIG.rera.authority} Protected · ` : ""}
+                {SITE_CONFIG.brokerageClaim.fullText}
               </span>
             </div>
             <h2 id="visit-modal-title" className="text-xl sm:text-2xl font-extrabold text-white">
-              {isAuthenticated ? "Schedule Free AC Cab Site Visit" : "Buyer Verification & Authentication"}
+              {isAuthenticated
+                ? SITE_CONFIG.perks.freeCabVisits
+                  ? "Schedule Free Cab Site Visit"
+                  : "Schedule Property Site Visit"
+                : "Buyer Phone Verification"}
             </h2>
             <p className="text-xs text-[#CFE3DE] mt-1">
               {isAuthenticated
-                ? "Your identity is verified. Select your desired Pune residence and preferred pickup day."
-                : "To reserve private AC cab pickup and access verified developer pricing, please authenticate yourself."}
+                ? `Your phone is verified. Select your desired ${SITE_CONFIG.city} residence and preferred visit slot.`
+                : "Please verify your mobile number via SMS OTP to confirm a guided site visit."}
             </p>
           </div>
 
@@ -261,9 +329,9 @@ export function VisitModal({
                   <div className="p-3.5 bg-[#F1F8F6] border border-[#CFE3DE] rounded-xl flex items-start gap-2.5 text-xs text-[#0B4F49]">
                     <Lock className="size-4 shrink-0 text-[#0F766E] mt-0.5" />
                     <div>
-                      <div className="font-bold">Step 1 of 2: Authenticate Before Scheduling</div>
+                      <div className="font-bold">Step 1 of 3: Verify Phone Before Scheduling</div>
                       <div className="text-[11px] text-[#475569] mt-0.5">
-                        In accordance with MahaRERA guidelines, all free site visits with private cab dispatch require buyer mobile authentication.
+                        Enter your name and Indian mobile number to receive a one-time SMS verification code.
                       </div>
                     </div>
                   </div>
@@ -310,14 +378,15 @@ export function VisitModal({
 
                   <button
                     type="submit"
+                    disabled={sendingOtp}
                     className="w-full h-10 bg-[#0F766E] hover:bg-[#0D655E] text-white font-bold text-xs rounded-lg shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-1.5"
                   >
                     <KeyRound className="size-4" />
-                    <span>Authenticate &amp; Send Verification Code</span>
+                    <span>{sendingOtp ? "Sending OTP..." : "Authenticate & Send Verification Code"}</span>
                   </button>
                 </form>
               ) : (
-                /* STEP 1B: OTP VERIFICATION */
+                /* STEP 2: OTP VERIFICATION */
                 <form onSubmit={handleVerifyOtp} className="space-y-4">
                   <div className="p-3.5 bg-[#F1F8F6] border border-[#CFE3DE] rounded-xl text-xs text-[#0B4F49]">
                     <div className="font-bold flex items-center gap-1.5">
@@ -325,20 +394,21 @@ export function VisitModal({
                       <span>Code sent to +91 {phone}</span>
                     </div>
                     <div className="text-[11px] text-[#475569] mt-1">
-                      Enter the 4-digit verification code below. (Demo code: <strong className="text-[#0F766E]">1234</strong>)
+                      Enter the verification code sent to your mobile number.
                     </div>
                   </div>
 
                   <div>
                     <label className="text-xs font-semibold text-[#14211C] block mb-1">
-                      4-Digit Verification Code
+                      Verification Code
                     </label>
                     <input
                       type="text"
-                      maxLength={4}
+                      inputMode="numeric"
+                      maxLength={6}
                       value={enteredOtp}
                       onChange={(e) => setEnteredOtp(e.target.value)}
-                      placeholder="1234"
+                      placeholder="Enter OTP"
                       className="w-full h-11 text-center tracking-widest font-mono text-base font-bold rounded-lg border border-[#CCD4CE] text-[#14211C] bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
                       required
                       autoFocus
@@ -361,10 +431,11 @@ export function VisitModal({
                     </button>
                     <button
                       type="submit"
+                      disabled={verifyingOtp}
                       className="w-2/3 h-10 bg-[#0F766E] hover:bg-[#0D655E] text-white font-bold text-xs rounded-lg shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-1.5"
                     >
                       <UserCheck className="size-4" />
-                      <span>Verify &amp; Continue</span>
+                      <span>{verifyingOtp ? "Verifying..." : "Verify & Continue"}</span>
                     </button>
                   </div>
                 </form>
@@ -380,8 +451,10 @@ export function VisitModal({
                     <CheckCircle2 className="size-3.5" />
                   </div>
                   <div>
-                    <span className="font-bold text-[#0F766E]">{name}</span>
-                    <span className="text-[#5B6B65] ml-1.5">(+91 {phone}) · Authenticated Buyer</span>
+                    <span className="font-bold text-[#0F766E]">{verifiedBuyer?.name || name}</span>
+                    <span className="text-[#5B6B65] ml-1.5">
+                      ({verifiedBuyer?.phone || phone}) · Verified Buyer
+                    </span>
                   </div>
                 </div>
                 <button
@@ -408,7 +481,7 @@ export function VisitModal({
                 >
                   {properties.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.title} · {p.locality} ({p.priceDisplay || "₹1.45 Cr"})
+                      {p.title} · {p.locality}{p.priceDisplay ? ` (${p.priceDisplay})` : ""}
                     </option>
                   ))}
                 </select>
@@ -432,18 +505,20 @@ export function VisitModal({
                   </select>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-[#14211C] block mb-1">
-                    AC Cab Doorstep Pickup
-                  </label>
-                  <input
-                    type="text"
-                    value={cabPickupLocality}
-                    onChange={(e) => setCabPickupLocality(e.target.value)}
-                    placeholder="e.g. Aundh, Pune"
-                    className="w-full h-10 px-3 rounded-lg border border-[#CCD4CE] text-xs text-[#14211C] bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
-                  />
-                </div>
+                {SITE_CONFIG.perks.freeCabVisits && (
+                  <div>
+                    <label className="text-xs font-semibold text-[#14211C] block mb-1">
+                      Cab Doorstep Pickup Locality
+                    </label>
+                    <input
+                      type="text"
+                      value={cabPickupLocality}
+                      onChange={(e) => setCabPickupLocality(e.target.value)}
+                      placeholder={`Pickup locality, ${SITE_CONFIG.city}`}
+                      className="w-full h-10 px-3 rounded-lg border border-[#CCD4CE] text-xs text-[#14211C] bg-white focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Consent checkbox */}
@@ -455,7 +530,7 @@ export function VisitModal({
                   className="mt-0.5 rounded border-[#CCD4CE] text-[#0F766E] focus:ring-[#0F766E]"
                 />
                 <span>
-                  I agree to receive driver AC cab details, floor plans, and verified MahaRERA price sheets on WhatsApp.
+                  I agree to receive visit confirmation, floor plans, and verified price sheets on WhatsApp.
                 </span>
               </label>
 
@@ -477,7 +552,13 @@ export function VisitModal({
                 className="w-full h-10 bg-[#0F766E] hover:bg-[#0D655E] text-white font-bold text-xs rounded-lg shadow-sm cursor-pointer transition-colors flex items-center justify-center gap-2 mt-2"
               >
                 <Sparkles className="size-4" />
-                <span>{isSubmitting ? "Reserving Cab & Visit..." : "Confirm Free AC Cab Site Visit"}</span>
+                <span>
+                  {isSubmitting
+                    ? "Booking Site Visit..."
+                    : SITE_CONFIG.perks.freeCabVisits
+                    ? "Confirm Free Cab Site Visit"
+                    : "Confirm Site Visit"}
+                </span>
               </button>
             </form>
           )}

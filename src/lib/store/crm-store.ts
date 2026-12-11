@@ -36,6 +36,7 @@ import {
   generateUuid,
   normalizeEditableSlug,
 } from "@/lib/utils/slugify";
+import { toast } from "sonner";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
 import { ComplianceGateService, GateEvaluationResult } from "@/lib/services/compliance-gate";
 
@@ -531,16 +532,56 @@ class CrmStore {
     return entry;
   }
 
-  moveLeadStage(
+  private async executeWithRollback<T = Record<string, unknown>>(params: {
+    applyOptimistic: () => () => void;
+    request: () => Promise<Response>;
+    errorTitle: string;
+    onSuccess?: (payload: T) => void;
+  }): Promise<{ ok: boolean; payload?: T; error?: string }> {
+    const rollback = params.applyOptimistic();
+    this.emit();
+
+    try {
+      const res = await params.request();
+      const payload = (await res.json().catch(() => ({}))) as T & {
+        error?: string;
+        message?: string;
+      };
+      if (!res.ok) {
+        const msg = payload?.error || payload?.message || params.errorTitle;
+        rollback();
+        this.emit();
+        if (typeof window !== "undefined") {
+          toast.error(params.errorTitle, { description: msg });
+        }
+        return { ok: false, error: msg };
+      }
+      if (params.onSuccess) {
+        params.onSuccess(payload);
+        this.emit();
+      }
+      return { ok: true, payload };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : params.errorTitle;
+      rollback();
+      this.emit();
+      if (typeof window !== "undefined") {
+        toast.error(params.errorTitle, { description: msg });
+      }
+      return { ok: false, error: msg };
+    }
+  }
+
+  async moveLeadStage(
     leadId: string,
     newStage: Lead["status"],
     actorName: string = "User",
     actorRole: UserRole = "SALES_AGENT",
     lostReason?: string,
     lostFeedback?: string
-  ): { success: boolean; lead?: Lead; message?: string } {
-    const lead = this.leads.find((l) => l && l.id === leadId);
-    if (!lead) {
+  ): Promise<{ success: boolean; lead?: Lead; message?: string }> {
+    const existingLead = this.leads.find((l) => l && l.id === leadId);
+    if (!existingLead) {
       return { success: false, message: "Lead not found" };
     }
     if (newStage === "Lost" && !lostReason) {
@@ -550,177 +591,356 @@ class CrmStore {
       };
     }
 
-    const prevStage = lead.status;
-    lead.status = newStage;
-    if (lostReason) lead.lostReason = lostReason;
-    if (lostFeedback) lead.lostFeedback = lostFeedback;
+    const res = await this.executeWithRollback<{ lead?: { id: string; status: string; lostReason?: string | null } }>({
+      errorTitle: "Failed to update lead stage",
+      applyOptimistic: () => {
+        const prevLeads = this.leads.map((l) => ({ ...l }));
+        const prevDeals = [...this.deals];
+        const prevActivities = [...this.activities];
+        const prevChatter = [...this.chatterMessages];
+        const prevAudit = [...this.auditLogs];
 
-    const scoreResult = calculateLeadScore(lead);
-    lead.score = scoreResult.score;
-    lead.heat = scoreResult.heat;
-    lead.scoreReason = scoreResult.reason;
-    lead.updatedAt = new Date().toISOString();
+        const lead = this.leads.find((l) => l && l.id === leadId);
+        if (lead) {
+          const prevStage = lead.status;
+          lead.status = newStage;
+          if (lostReason) lead.lostReason = lostReason;
+          if (lostFeedback) lead.lostFeedback = lostFeedback;
+          const scoreResult = calculateLeadScore(lead);
+          lead.score = scoreResult.score;
+          lead.heat = scoreResult.heat;
+          lead.scoreReason = scoreResult.reason;
+          lead.updatedAt = new Date().toISOString();
 
-    if (newStage === "Booked / Won" || newStage === "Won" || newStage === "Booking") {
-      const existingDeal = this.deals.find((d) => d && d.leadName === lead.name);
-      if (!existingDeal) {
-        this.addDeal({
-          propertyTitle: lead.propertyTitle || `${lead.bhk} in ${lead.locality}`,
-          locality: lead.locality || "",
-          builder: "",
-          dealValue: lead.budgetDisplay || "₹0",
-          commissionRate: 2.0,
-          commissionAmount: "₹0",
-          agentSplit: "₹0",
-          agentName: lead.assignedAgent || actorName,
-          status: "Pending",
-          leadName: lead.name,
-          date: new Date().toISOString().split("T")[0],
-        });
-      }
-    }
+          if (newStage === "Booked / Won" || newStage === "Won" || newStage === "Booking") {
+            const existingDeal = this.deals.find((d) => d && d.leadName === lead.name);
+            if (!existingDeal) {
+              this.addDeal({
+                propertyTitle: lead.propertyTitle || `${lead.bhk} in ${lead.locality}`,
+                locality: lead.locality || "",
+                builder: "",
+                dealValue: lead.budgetDisplay || "₹0",
+                commissionRate: 2.0,
+                commissionAmount: "₹0",
+                agentSplit: "₹0",
+                agentName: lead.assignedAgent || actorName,
+                status: "Pending",
+                leadName: lead.name,
+                date: new Date().toISOString().split("T")[0],
+              });
+            }
+          }
 
-    this.addActivity({
-      leadId: lead.id,
-      type: "stage_change",
-      title: `Moved to ${newStage}`,
-      description: `Lead moved from "${prevStage}" to "${newStage}" by ${actorName}${lostReason ? ` (${lostReason})` : ""}.`,
-      createdByName: actorName,
-    });
+          this.addActivity({
+            leadId: lead.id,
+            type: "stage_change",
+            title: `Moved to ${newStage}`,
+            description: `Lead moved from "${prevStage}" to "${newStage}" by ${actorName}${lostReason ? ` (${lostReason})` : ""}.`,
+            createdByName: actorName,
+          });
 
-    this.addChatterMessage({
-      leadId: lead.id,
-      type: "system_log",
-      channel: "system",
-      content:
-        newStage === "Lost"
-          ? `Deal marked as Lost by ${actorName}. Reason: ${lostReason || "Unspecified"}`
-          : `Lead stage progressed from "${prevStage}" to "${newStage}" by ${actorName}.`,
-      authorName: actorName,
-    });
+          this.addChatterMessage({
+            leadId: lead.id,
+            type: "system_log",
+            channel: "system",
+            content:
+              newStage === "Lost"
+                ? `Deal marked as Lost by ${actorName}. Reason: ${lostReason || "Unspecified"}`
+                : `Lead stage progressed from "${prevStage}" to "${newStage}" by ${actorName}.`,
+            authorName: actorName,
+          });
 
-    this.addAuditLog({
-      entityType: "lead",
-      entityId: lead.id,
-      action: "STAGE_CHANGE",
-      actorId: actorName,
-      actorName,
-      actorRole,
-      changes: {
-        stage: { from: prevStage, to: newStage },
+          this.addAuditLog({
+            entityType: "lead",
+            entityId: lead.id,
+            action: "STAGE_CHANGE",
+            actorId: actorName,
+            actorName,
+            actorRole,
+            changes: { stage: { from: prevStage, to: newStage } },
+          });
+        }
+
+        return () => {
+          this.leads = prevLeads;
+          this.deals = prevDeals;
+          this.activities = prevActivities;
+          this.chatterMessages = prevChatter;
+          this.auditLogs = prevAudit;
+        };
+      },
+      request: () =>
+        fetch(`/api/leads/${encodeURIComponent(leadId)}/stage`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            newStage,
+            ...(lostReason ? { lostReason } : {}),
+            ...(lostFeedback ? { lostFeedback } : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.lead) {
+          this.leads = this.leads.map((l) =>
+            l.id === leadId
+              ? {
+                  ...l,
+                  status: payload.lead!.status as Lead["status"],
+                  lostReason: payload.lead!.lostReason ?? l.lostReason,
+                }
+              : l
+          );
+        }
       },
     });
 
-    this.emit();
-    return { success: true, lead };
+    if (!res.ok) {
+      return { success: false, message: res.error };
+    }
+    return {
+      success: true,
+      lead: this.leads.find((l) => l.id === leadId),
+    };
   }
 
-  assignLead(
+  async assignLead(
     leadId: string,
     agentName: string,
     actorName: string = "Manager",
-    actorRole: UserRole = "ADMIN"
-  ): Lead | null {
-    const lead = this.leads.find((l) => l && l.id === leadId);
-    if (!lead) return null;
+    actorRole: UserRole = "ADMIN",
+    agentId?: string
+  ): Promise<Lead | null> {
+    const existing = this.leads.find((l) => l && l.id === leadId);
+    if (!existing) return null;
 
-    const prevAgent = lead.assignedAgent;
-    lead.assignedAgent = agentName;
-    lead.updatedAt = new Date().toISOString();
+    const matchedAgent = !agentId
+      ? this.agentMiniSites.find(
+          (u) => u.agentName.toLowerCase().trim() === agentName.toLowerCase().trim()
+        )
+      : undefined;
+    const resolvedAgentId = agentId || matchedAgent?.userId;
 
-    this.addActivity({
-      leadId: lead.id,
-      type: "task",
-      title: "Lead Reassigned",
-      description: `Lead reassigned from "${prevAgent}" to "${agentName}" by ${actorName}.`,
-      createdByName: actorName,
+    const res = await this.executeWithRollback({
+      errorTitle: "Failed to assign lead",
+      applyOptimistic: () => {
+        const prevLeads = this.leads.map((l) => ({ ...l }));
+        const prevActivities = [...this.activities];
+        const prevAudit = [...this.auditLogs];
+        const prevNotifications = [...this.notifications];
+
+        const lead = this.leads.find((l) => l && l.id === leadId);
+        if (lead) {
+          const prevAgent = lead.assignedAgent;
+          lead.assignedAgent = agentName;
+          if (resolvedAgentId) lead.assignedAgentId = resolvedAgentId;
+          lead.updatedAt = new Date().toISOString();
+
+          this.addActivity({
+            leadId: lead.id,
+            type: "task",
+            title: "Lead Reassigned",
+            description: `Lead reassigned from "${prevAgent}" to "${agentName}" by ${actorName}.`,
+            createdByName: actorName,
+          });
+          this.addAuditLog({
+            entityType: "lead",
+            entityId: lead.id,
+            action: "ASSIGN",
+            actorId: actorName,
+            actorName,
+            actorRole,
+            changes: { assignedAgent: { from: prevAgent, to: agentName } },
+          });
+          this.addNotification({
+            userName: agentName,
+            type: "hot_lead_inbound",
+            title: "Lead Assigned",
+            message: `${lead.name} (${lead.bhk}, ${lead.budgetDisplay}) assigned to you by ${actorName}.`,
+            linkUrl: `/leads/${lead.id}`,
+            isRead: false,
+            severity: "info",
+          });
+        }
+
+        return () => {
+          this.leads = prevLeads;
+          this.activities = prevActivities;
+          this.auditLogs = prevAudit;
+          this.notifications = prevNotifications;
+        };
+      },
+      request: () =>
+        fetch(`/v1/leads/${encodeURIComponent(leadId)}/assign`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(resolvedAgentId ? { agentId: resolvedAgentId } : { agentName }),
+        }),
     });
 
-    this.addAuditLog({
-      entityType: "lead",
-      entityId: lead.id,
-      action: "ASSIGN",
-      actorId: actorName,
-      actorName,
-      actorRole,
-      changes: { assignedAgent: { from: prevAgent, to: agentName } },
-    });
-
-    this.addNotification({
-      userName: agentName,
-      type: "hot_lead_inbound",
-      title: "Lead Assigned",
-      message: `${lead.name} (${lead.bhk}, ${lead.budgetDisplay}) assigned to you by ${actorName}.`,
-      linkUrl: `/leads/${lead.id}`,
-      isRead: false,
-      severity: "info",
-    });
-
-    this.emit();
-    return lead;
+    if (!res.ok) return null;
+    return this.leads.find((l) => l.id === leadId) || null;
   }
 
-  bulkAssignLeads(
+  async bulkAssignLeads(
     leadIds: string[],
     agentName: string,
     actorName: string = "Manager",
-    actorRole: UserRole = "ADMIN"
-  ): Lead[] {
-    const assigned: Lead[] = [];
-    for (const id of leadIds) {
-      const res = this.assignLead(id, agentName, actorName, actorRole);
-      if (res) assigned.push(res);
-    }
-    return assigned;
-  }
+    actorRole: UserRole = "ADMIN",
+    agentId?: string
+  ): Promise<Lead[]> {
+    if (leadIds.length === 0) return [];
+    const matchedAgent = !agentId
+      ? this.agentMiniSites.find(
+          (u) => u.agentName.toLowerCase().trim() === agentName.toLowerCase().trim()
+        )
+      : undefined;
+    const resolvedAgentId = agentId || matchedAgent?.userId;
 
-  deactivateUser(
-    agentName: string,
-    actorName: string = "Manager",
-    actorRole: UserRole = "ADMIN"
-  ): { success: boolean; reassignedCount: number; message: string } {
-    const fallbackQueue = "Unassigned (Team Lead)";
-    const activeLeads = this.leads.filter(
-      (l) =>
-        l &&
-        (l.assignedAgent || "").toLowerCase().trim() === agentName.toLowerCase().trim() &&
-        l.status !== "Lost" &&
-        l.status !== "Booked / Won"
-    );
+    const res = await this.executeWithRollback<{
+      assignedAgentId?: string;
+      assignedAgentName?: string;
+    }>({
+      errorTitle: "Bulk lead assignment failed",
+      applyOptimistic: () => {
+        const prevLeads = this.leads.map((l) => ({ ...l }));
+        const prevAudit = [...this.auditLogs];
+        const targetSet = new Set(leadIds);
 
-    for (const lead of activeLeads) {
-      this.assignLead(lead.id, fallbackQueue, actorName, actorRole);
-    }
+        this.leads = this.leads.map((l) =>
+          targetSet.has(l.id)
+            ? {
+                ...l,
+                assignedAgent: agentName,
+                ...(resolvedAgentId ? { assignedAgentId: resolvedAgentId } : {}),
+                updatedAt: new Date().toISOString(),
+              }
+            : l
+        );
+        this.addAuditLog({
+          entityType: "lead",
+          entityId: leadIds[0],
+          action: "ASSIGN",
+          actorId: actorName,
+          actorName,
+          actorRole,
+          changes: { bulkAssign: true, leadIds, assignedAgent: agentName },
+        });
 
-    const pendingTasks = this.followUps.filter(
-      (t) =>
-        t &&
-        (t.agentName || "").toLowerCase().trim() === agentName.toLowerCase().trim() &&
-        t.status !== "Completed"
-    );
-    for (const task of pendingTasks) {
-      task.agentName = fallbackQueue;
-    }
-
-    this.addAuditLog({
-      entityType: "user",
-      entityId: agentName,
-      action: "DEACTIVATE",
-      actorId: actorName,
-      actorName,
-      actorRole,
-      changes: {
-        status: { from: "ACTIVE", to: "INACTIVE" },
-        reassignedLeadsCount: activeLeads.length,
-        fallbackQueue,
+        return () => {
+          this.leads = prevLeads;
+          this.auditLogs = prevAudit;
+        };
+      },
+      request: () =>
+        fetch("/api/leads/bulk-assign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            leadIds,
+            ...(resolvedAgentId ? { agentId: resolvedAgentId } : { agentName }),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.assignedAgentName) {
+          const targetSet = new Set(leadIds);
+          this.leads = this.leads.map((l) =>
+            targetSet.has(l.id)
+              ? {
+                  ...l,
+                  assignedAgent: payload.assignedAgentName!,
+                  ...(payload.assignedAgentId ? { assignedAgentId: payload.assignedAgentId } : {}),
+                }
+              : l
+          );
+        }
       },
     });
 
-    this.emit();
+    if (!res.ok) return [];
+    const targetSet = new Set(leadIds);
+    return this.leads.filter((l) => targetSet.has(l.id));
+  }
+
+  async deactivateUser(
+    agentIdOrName: string,
+    actorName: string = "Manager",
+    actorRole: UserRole = "ADMIN"
+  ): Promise<{ success: boolean; reassignedCount: number; message: string }> {
+    const fallbackQueue = "Unassigned (Team Lead)";
+    const matchedAgent = this.agentMiniSites.find(
+      (u) =>
+        u.userId === agentIdOrName ||
+        u.agentName.toLowerCase().trim() === agentIdOrName.toLowerCase().trim()
+    );
+    const targetName = matchedAgent?.agentName || agentIdOrName;
+    const targetId = matchedAgent?.userId || agentIdOrName;
+
+    let optimisticCount = 0;
+    const res = await this.executeWithRollback<{ reassignedCount?: number }>({
+      errorTitle: "Failed to deactivate user",
+      applyOptimistic: () => {
+        const prevLeads = this.leads.map((l) => ({ ...l }));
+        const prevFollowUps = this.followUps.map((t) => ({ ...t }));
+        const prevAudit = [...this.auditLogs];
+
+        this.leads = this.leads.map((l) => {
+          if (
+            l &&
+            (l.assignedAgent || "").toLowerCase().trim() === targetName.toLowerCase().trim() &&
+            l.status !== "Lost" &&
+            l.status !== "Booked / Won" &&
+            l.status !== "Won"
+          ) {
+            optimisticCount++;
+            return { ...l, assignedAgent: fallbackQueue, assignedAgentId: undefined };
+          }
+          return l;
+        });
+
+        this.followUps = this.followUps.map((t) =>
+          t &&
+          (t.agentName || "").toLowerCase().trim() === targetName.toLowerCase().trim() &&
+          t.status !== "Completed"
+            ? { ...t, agentName: fallbackQueue, agentId: undefined }
+            : t
+        );
+
+        this.addAuditLog({
+          entityType: "user",
+          entityId: targetId,
+          action: "DEACTIVATE",
+          actorId: actorName,
+          actorName,
+          actorRole,
+          changes: {
+            status: { from: "ACTIVE", to: "INACTIVE" },
+            reassignedLeadsCount: optimisticCount,
+            fallbackQueue,
+          },
+        });
+
+        return () => {
+          this.leads = prevLeads;
+          this.followUps = prevFollowUps;
+          this.auditLogs = prevAudit;
+        };
+      },
+      request: () =>
+        fetch(`/api/staff/${encodeURIComponent(targetId)}/deactivate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fallbackQueue }),
+        }),
+    });
+
+    if (!res.ok) {
+      return { success: false, reassignedCount: 0, message: res.error || "Deactivation failed" };
+    }
+    const reassignedCount = res.payload?.reassignedCount ?? optimisticCount;
     return {
       success: true,
-      reassignedCount: activeLeads.length,
-      message: `Deactivated ${agentName}. Reassigned ${activeLeads.length} leads to ${fallbackQueue}.`,
+      reassignedCount,
+      message: `Deactivated ${targetName}. Reassigned ${reassignedCount} leads to ${fallbackQueue}.`,
     };
   }
 
@@ -944,53 +1164,127 @@ class CrmStore {
     return Object.assign(newLead, { isDuplicate: false, enquiry: initialEnquiry });
   }
 
-  recordConsent(
+  async recordConsent(
     consent: Omit<ConsentRecord, "id" | "createdAt" | "status"> & {
       id?: string;
       status?: "active" | "revoked";
       createdAt?: string;
+      leadId?: string;
     }
-  ): ConsentRecord {
+  ): Promise<ConsentRecord | null> {
     const phoneE164 = toE164(consent.phone_e164);
+    const optimisticId = consent.id || generateUuid();
     const rec: ConsentRecord = {
       ...consent,
       phone_e164: phoneE164,
-      id: consent.id || generateUuid(),
+      id: optimisticId,
       status: consent.status || "active",
       createdAt: consent.createdAt || new Date().toISOString(),
     };
-    this.consents = [
-      rec,
-      ...this.consents.filter(
-        (c) => !(c.contactId === rec.contactId && c.channel === rec.channel && c.purpose === rec.purpose)
-      ),
-    ];
-    this.emit();
-    return rec;
+
+    const res = await this.executeWithRollback<{ consent?: { id: string; capturedAt?: string } }>({
+      errorTitle: "Failed to record consent",
+      applyOptimistic: () => {
+        const prevConsents = [...this.consents];
+        this.consents = [
+          rec,
+          ...this.consents.filter(
+            (c) => !(c.contactId === rec.contactId && c.channel === rec.channel && c.purpose === rec.purpose)
+          ),
+        ];
+        return () => {
+          this.consents = prevConsents;
+        };
+      },
+      request: () =>
+        fetch("/v1/consents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(consent.leadId ? { leadId: consent.leadId } : { phone: phoneE164 }),
+            channel: consent.channel,
+            purpose: consent.purpose,
+            ...(consent.proof
+              ? {
+                  proof: {
+                    text_version: consent.proof.text_version || "v3",
+                    ...(consent.proof.url ? { url: consent.proof.url } : {}),
+                    ...(consent.proof.ip ? { ip: consent.proof.ip } : {}),
+                  },
+                }
+              : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.consent?.id) {
+          this.consents = this.consents.map((c) =>
+            c.id === optimisticId ? { ...c, id: payload.consent!.id } : c
+          );
+        }
+      },
+    });
+
+    if (!res.ok) return null;
+    return this.consents.find((c) => c.phone_e164 === phoneE164 && c.channel === rec.channel) || rec;
   }
 
-  recordOptOut(
-    optOut: Omit<OptOutRecord, "id" | "createdAt"> & { id?: string; createdAt?: string }
-  ): OptOutRecord {
+  async recordOptOut(
+    optOut: Omit<OptOutRecord, "id" | "createdAt"> & {
+      id?: string;
+      createdAt?: string;
+      leadId?: string;
+    }
+  ): Promise<OptOutRecord | null> {
     const phoneE164 = toE164(optOut.phone_e164);
+    const optimisticId = optOut.id || generateUuid();
     const rec: OptOutRecord = {
       ...optOut,
-      id: optOut.id || generateUuid(),
+      id: optimisticId,
       phone_e164: phoneE164,
       createdAt: optOut.createdAt || new Date().toISOString(),
     };
-    this.optOuts = [
-      rec,
-      ...this.optOuts.filter((o) => !(toE164(o.phone_e164) === phoneE164 && o.channel === rec.channel)),
-    ];
-    this.consents = this.consents.map((c) => {
-      if (toE164(c.phone_e164) === phoneE164 && (rec.channel === "all" || rec.channel === c.channel)) {
-        return { ...c, status: "revoked" as const, revokedAt: new Date().toISOString() };
-      }
-      return c;
+
+    const res = await this.executeWithRollback<{ optOut?: { id: string } }>({
+      errorTitle: "Failed to record opt-out",
+      applyOptimistic: () => {
+        const prevOptOuts = [...this.optOuts];
+        const prevConsents = [...this.consents];
+        this.optOuts = [
+          rec,
+          ...this.optOuts.filter((o) => !(toE164(o.phone_e164) === phoneE164 && o.channel === rec.channel)),
+        ];
+        this.consents = this.consents.map((c) => {
+          if (toE164(c.phone_e164) === phoneE164 && (rec.channel === "all" || rec.channel === c.channel)) {
+            return { ...c, status: "revoked" as const, revokedAt: new Date().toISOString() };
+          }
+          return c;
+        });
+        return () => {
+          this.optOuts = prevOptOuts;
+          this.consents = prevConsents;
+        };
+      },
+      request: () =>
+        fetch("/v1/opt-outs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(optOut.leadId ? { leadId: optOut.leadId } : { phone: phoneE164 }),
+            channel: optOut.channel,
+            reason: optOut.reason,
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.optOut?.id) {
+          this.optOuts = this.optOuts.map((o) =>
+            o.id === optimisticId ? { ...o, id: payload.optOut!.id } : o
+          );
+        }
+      },
     });
-    this.emit();
-    return rec;
+
+    if (!res.ok) return null;
+    return this.optOuts.find((o) => o.phone_e164 === phoneE164 && o.channel === rec.channel) || rec;
   }
 
   recordComplianceLog(log: ComplianceLog): ComplianceLog {
@@ -1160,9 +1454,83 @@ class CrmStore {
     return newVisit;
   }
 
-  updateSiteVisit(visitId: string, updates: Partial<SiteVisit>) {
-    this.siteVisits = this.siteVisits.map((v) => (v && v.id === visitId ? { ...v, ...updates } : v));
-    this.emit();
+  async updateSiteVisit(
+    visitId: string,
+    updates: Partial<SiteVisit> & { latitude?: number; longitude?: number }
+  ): Promise<boolean> {
+    const res = await this.executeWithRollback<{ siteVisit?: SiteVisit }>({
+      errorTitle: "Failed to update site visit",
+      applyOptimistic: () => {
+        const prev = this.siteVisits.map((v) => ({ ...v }));
+        this.siteVisits = this.siteVisits.map((v) =>
+          v && v.id === visitId ? { ...v, ...updates } : v
+        );
+        return () => {
+          this.siteVisits = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/site-visits", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: visitId,
+            ...(updates.status ? { status: updates.status } : {}),
+            ...(updates.feedback || updates.feedbackNotes
+              ? { feedback: updates.feedbackNotes || updates.feedback }
+              : {}),
+            ...(updates.date ? { date: updates.date } : {}),
+            ...(updates.time ? { time: updates.time } : {}),
+            ...(updates.latitude !== undefined ? { latitude: updates.latitude } : {}),
+            ...(updates.longitude !== undefined ? { longitude: updates.longitude } : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.siteVisit) {
+          this.siteVisits = this.siteVisits.map((v) =>
+            v.id === visitId ? { ...v, ...payload.siteVisit } : v
+          );
+        }
+      },
+    });
+    return res.ok;
+  }
+
+  async createSiteVisit(visit: Omit<SiteVisit, "id"> & { id?: string }): Promise<SiteVisit | null> {
+    const optimisticId = visit.id || generateUuid();
+    const res = await this.executeWithRollback<{ siteVisit?: SiteVisit }>({
+      errorTitle: "Failed to schedule site visit",
+      applyOptimistic: () => {
+        const prev = [...this.siteVisits];
+        const newVisit: SiteVisit = { ...visit, id: optimisticId };
+        this.siteVisits = [newVisit, ...this.siteVisits.filter((v) => v && v.id !== optimisticId)];
+        return () => {
+          this.siteVisits = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/site-visits", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            leadId: visit.leadId,
+            propertyId: visit.propertyId,
+            date: visit.date,
+            time: visit.time,
+            agentName: visit.agentName,
+            status: visit.status,
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.siteVisit) {
+          this.siteVisits = this.siteVisits.map((v) =>
+            v.id === optimisticId ? payload.siteVisit! : v
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.siteVisit || this.siteVisits[0] || null;
   }
 
   addFollowUp(task: Omit<FollowUpTask, "id"> & { id?: string }) {
@@ -1175,12 +1543,59 @@ class CrmStore {
     return newTask;
   }
 
+  async createFollowUp(
+    task: Omit<FollowUpTask, "id"> & { id?: string }
+  ): Promise<FollowUpTask | null> {
+    const optimisticId = task.id || generateUuid();
+    const res = await this.executeWithRollback<{ task?: FollowUpTask; data?: FollowUpTask }>({
+      errorTitle: "Failed to create follow-up task",
+      applyOptimistic: () => {
+        const prev = [...this.followUps];
+        const newTask: FollowUpTask = { ...task, id: optimisticId };
+        this.followUps = [newTask, ...this.followUps];
+        return () => {
+          this.followUps = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(task.leadId ? { leadId: task.leadId } : {}),
+            ...(task.leadName ? { leadName: task.leadName } : {}),
+            task: task.task,
+            ...(task.agentId ? { agentId: task.agentId } : {}),
+            ...(task.agentName ? { agentName: task.agentName } : {}),
+            ...(task.dueDate ? { dueDate: task.dueDate } : {}),
+            ...(task.dueTime ? { dueTime: task.dueTime } : {}),
+            ...(task.priority ? { priority: task.priority } : {}),
+            ...(task.taskType ? { taskType: task.taskType } : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        const saved = payload?.task || payload?.data;
+        if (saved?.id) {
+          this.followUps = this.followUps.map((t) =>
+            t.id === optimisticId ? { ...t, ...saved } : t
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.task || res.payload?.data || this.followUps[0] || null;
+  }
+
   updateFollowUps(tasks: FollowUpTask[]) {
     this.followUps = tasks;
     this.emit();
   }
 
-  completeTask(taskId: string, actorName = "User", actorRole: UserRole = "SALES_AGENT"): FollowUpTask | null {
+  async completeTask(
+    taskId: string,
+    actorName = "User",
+    actorRole: UserRole = "SALES_AGENT"
+  ): Promise<FollowUpTask | null> {
     const task = this.followUps.find((t) => t.id === taskId);
     if (!task) return null;
 
@@ -1191,28 +1606,61 @@ class CrmStore {
       completedAt,
     };
 
-    this.followUps = this.followUps.map((t) => (t.id === taskId ? updatedTask : t));
-    this.addActivity({
-      leadId: task.leadId,
-      type: "task",
-      title: "Follow-up Task Completed",
-      description: `Task "${task.task}" was completed by ${actorName}.`,
-      createdByName: actorName,
+    const res = await this.executeWithRollback<{ data?: FollowUpTask }>({
+      errorTitle: "Failed to complete follow-up task",
+      applyOptimistic: () => {
+        const prevFollowUps = this.followUps.map((t) => ({ ...t }));
+        const prevActivities = [...this.activities];
+        const prevAudit = [...this.auditLogs];
+
+        this.followUps = this.followUps.map((t) => (t.id === taskId ? updatedTask : t));
+        this.addActivity({
+          leadId: task.leadId,
+          type: "task",
+          title: "Follow-up Task Completed",
+          description: `Task "${task.task}" was completed by ${actorName}.`,
+          createdByName: actorName,
+        });
+        this.addAuditLog({
+          entityType: "lead",
+          entityId: task.leadId,
+          action: "UPDATE",
+          actorId: actorName,
+          actorName,
+          actorRole,
+          changes: { taskStatus: { from: task.status, to: "Completed" } },
+        });
+
+        return () => {
+          this.followUps = prevFollowUps;
+          this.activities = prevActivities;
+          this.auditLogs = prevAudit;
+        };
+      },
+      request: () =>
+        fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "complete", actorName }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.data) {
+          this.followUps = this.followUps.map((t) =>
+            t.id === taskId ? { ...t, status: "Completed" } : t
+          );
+        }
+      },
     });
-    this.addAuditLog({
-      entityType: "lead",
-      entityId: task.leadId,
-      action: "UPDATE",
-      actorId: actorName,
-      actorName,
-      actorRole,
-      changes: { taskStatus: { from: task.status, to: "Completed" } },
-    });
-    this.emit();
-    return updatedTask;
+
+    if (!res.ok) return null;
+    return this.followUps.find((t) => t.id === taskId) || updatedTask;
   }
 
-  snoozeTask(taskId: string, hoursOrPreset: number | string, actorName = "User"): FollowUpTask | null {
+  async snoozeTask(
+    taskId: string,
+    hoursOrPreset: number | string,
+    actorName = "User"
+  ): Promise<FollowUpTask | null> {
     const task = this.followUps.find((t) => t.id === taskId);
     if (!task) return null;
 
@@ -1222,6 +1670,10 @@ class CrmStore {
       const d = new Date(Date.now() + hoursOrPreset * 3600 * 1000);
       nextDueDate = d.toISOString().split("T")[0];
       dueDisplay = `${hoursOrPreset}h later`;
+    } else if (hoursOrPreset === "4h") {
+      const d = new Date(Date.now() + 4 * 3600 * 1000);
+      nextDueDate = d.toISOString().split("T")[0];
+      dueDisplay = "4h later";
     } else if (hoursOrPreset === "tomorrow") {
       const d = new Date(Date.now() + 24 * 3600 * 1000);
       nextDueDate = d.toISOString().split("T")[0];
@@ -1245,16 +1697,34 @@ class CrmStore {
       snoozedUntil: nextDueDate,
     };
 
-    this.followUps = this.followUps.map((t) => (t.id === taskId ? updatedTask : t));
-    this.addActivity({
-      leadId: task.leadId,
-      type: "task",
-      title: "Follow-up Task Snoozed",
-      description: `Task "${task.task}" snoozed until ${dueDisplay}.`,
-      createdByName: actorName,
+    const res = await this.executeWithRollback({
+      errorTitle: "Failed to snooze task",
+      applyOptimistic: () => {
+        const prevFollowUps = this.followUps.map((t) => ({ ...t }));
+        const prevActivities = [...this.activities];
+        this.followUps = this.followUps.map((t) => (t.id === taskId ? updatedTask : t));
+        this.addActivity({
+          leadId: task.leadId,
+          type: "task",
+          title: "Follow-up Task Snoozed",
+          description: `Task "${task.task}" snoozed until ${dueDisplay}.`,
+          createdByName: actorName,
+        });
+        return () => {
+          this.followUps = prevFollowUps;
+          this.activities = prevActivities;
+        };
+      },
+      request: () =>
+        fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "snooze", snoozePreset: hoursOrPreset }),
+        }),
     });
-    this.emit();
-    return updatedTask;
+
+    if (!res.ok) return null;
+    return this.followUps.find((t) => t.id === taskId) || updatedTask;
   }
 
   addNotification(
@@ -1271,19 +1741,51 @@ class CrmStore {
     return newNotif;
   }
 
-  markNotificationRead(id: string) {
-    this.notifications = this.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n));
-    this.emit();
+  async markNotificationRead(id: string): Promise<boolean> {
+    const res = await this.executeWithRollback({
+      errorTitle: "Failed to mark notification as read",
+      applyOptimistic: () => {
+        const prev = this.notifications.map((n) => ({ ...n }));
+        this.notifications = this.notifications.map((n) =>
+          n.id === id ? { ...n, isRead: true } : n
+        );
+        return () => {
+          this.notifications = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/notifications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }),
+        }),
+    });
+    return res.ok;
   }
 
-  markAllNotificationsRead(userName?: string) {
-    this.notifications = this.notifications.map((n) => {
-      if (!userName || !n.userName || n.userName.toLowerCase() === userName.toLowerCase()) {
-        return { ...n, isRead: true };
-      }
-      return n;
+  async markAllNotificationsRead(userName?: string): Promise<boolean> {
+    const res = await this.executeWithRollback({
+      errorTitle: "Failed to mark notifications as read",
+      applyOptimistic: () => {
+        const prev = this.notifications.map((n) => ({ ...n }));
+        this.notifications = this.notifications.map((n) => {
+          if (!userName || !n.userName || n.userName.toLowerCase() === userName.toLowerCase()) {
+            return { ...n, isRead: true };
+          }
+          return n;
+        });
+        return () => {
+          this.notifications = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/notifications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ markAllRead: true }),
+        }),
     });
-    this.emit();
+    return res.ok;
   }
 
   getCrmActivitiesForLead(leadId: string): CrmActivity[] {
@@ -1484,9 +1986,34 @@ class CrmStore {
     return newDeal;
   }
 
-  updateDealStatus(dealId: string, status: DealPayoutStatus): void {
-    this.deals = this.deals.map((d) => (d.id === dealId ? { ...d, status } : d));
-    this.emit();
+  async updateDealStatus(
+    dealId: string,
+    status: DealPayoutStatus
+  ): Promise<{ success: boolean; message?: string }> {
+    const res = await this.executeWithRollback<{ deal?: { id: string; status: DealPayoutStatus } }>({
+      errorTitle: "Failed to update payout status",
+      applyOptimistic: () => {
+        const prev = this.deals.map((d) => ({ ...d }));
+        this.deals = this.deals.map((d) => (d.id === dealId ? { ...d, status } : d));
+        return () => {
+          this.deals = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/commissions", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: dealId, status }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.deal?.status) {
+          this.deals = this.deals.map((d) =>
+            d.id === dealId ? { ...d, status: payload.deal!.status } : d
+          );
+        }
+      },
+    });
+    return { success: res.ok, message: res.error };
   }
 
   addCoBrokingListing(listing: Omit<CoBrokingListing, "id"> & { id?: string }): CoBrokingListing {
@@ -1502,17 +2029,81 @@ class CrmStore {
     return newListing;
   }
 
-  updateCoBrokingAgreement(id: string, agreementStatus: "Signed by both" | "Waiting for partner"): void {
-    this.coBrokingListings = this.coBrokingListings.map((cb) =>
-      cb.id === id
-        ? {
-            ...cb,
-            agreementStatus,
-            status: agreementStatus === "Signed by both" ? "Signed" : cb.status,
-          }
-        : cb
-    );
-    this.emit();
+  async createCoBrokingListing(
+    listing: Omit<CoBrokingListing, "id"> & { id?: string }
+  ): Promise<CoBrokingListing | null> {
+    const optimisticId = listing.id || generateUuid();
+    const res = await this.executeWithRollback<{ listing?: CoBrokingListing }>({
+      errorTitle: "Failed to publish co-broking listing",
+      applyOptimistic: () => {
+        const prev = [...this.coBrokingListings];
+        const newListing: CoBrokingListing = { ...listing, id: optimisticId };
+        this.coBrokingListings = [newListing, ...this.coBrokingListings];
+        return () => {
+          this.coBrokingListings = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/co-broking", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: listing.title,
+            locality: listing.locality,
+            type: listing.type,
+            priceDisplay: listing.priceDisplay,
+            commissionSplit: listing.commissionSplit,
+            sharedByAgent: listing.sharedByAgent,
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.listing) {
+          this.coBrokingListings = this.coBrokingListings.map((cb) =>
+            cb.id === optimisticId ? payload.listing! : cb
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.listing || this.coBrokingListings[0] || null;
+  }
+
+  async updateCoBrokingAgreement(
+    id: string,
+    agreementStatus: "Signed by both" | "Waiting for partner"
+  ): Promise<boolean> {
+    const res = await this.executeWithRollback<{ listing?: CoBrokingListing }>({
+      errorTitle: "Failed to update co-broking agreement",
+      applyOptimistic: () => {
+        const prev = this.coBrokingListings.map((cb) => ({ ...cb }));
+        this.coBrokingListings = this.coBrokingListings.map((cb) =>
+          cb.id === id
+            ? {
+                ...cb,
+                agreementStatus,
+                status: agreementStatus === "Signed by both" ? "Signed" : cb.status,
+              }
+            : cb
+        );
+        return () => {
+          this.coBrokingListings = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/co-broking", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, agreementStatus }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.listing) {
+          this.coBrokingListings = this.coBrokingListings.map((cb) =>
+            cb.id === id ? { ...cb, ...payload.listing } : cb
+          );
+        }
+      },
+    });
+    return res.ok;
   }
 
   addDocument(doc: Omit<DocumentItem, "id"> & { id?: string }): DocumentItem {
@@ -1525,11 +2116,234 @@ class CrmStore {
     return newDoc;
   }
 
-  updateDocumentStatus(docId: string, status: DocumentItem["status"], note?: string): void {
-    this.documents = this.documents.map((d) =>
-      d.id === docId ? { ...d, status, ...(note ? { note } : {}) } : d
-    );
-    this.emit();
+  async createDocument(
+    doc: Omit<DocumentItem, "id"> & { id?: string }
+  ): Promise<DocumentItem | null> {
+    const optimisticId = doc.id || generateUuid();
+    const res = await this.executeWithRollback<{ document?: DocumentItem }>({
+      errorTitle: "Failed to create document request",
+      applyOptimistic: () => {
+        const prev = [...this.documents];
+        const newDoc: DocumentItem = { ...doc, id: optimisticId };
+        this.documents = [newDoc, ...this.documents];
+        return () => {
+          this.documents = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/documents", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dealName: doc.dealName,
+            docTitle: doc.docTitle,
+            requiredFor: doc.requiredFor,
+            status: doc.status,
+            note: doc.note,
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.document) {
+          this.documents = this.documents.map((d) =>
+            d.id === optimisticId ? payload.document! : d
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.document || this.documents[0] || null;
+  }
+
+  async updateDocumentStatus(
+    docId: string,
+    status: DocumentItem["status"],
+    note?: string
+  ): Promise<boolean> {
+    const res = await this.executeWithRollback<{ document?: DocumentItem }>({
+      errorTitle: "Failed to update document status",
+      applyOptimistic: () => {
+        const prev = this.documents.map((d) => ({ ...d }));
+        this.documents = this.documents.map((d) =>
+          d.id === docId ? { ...d, status, ...(note ? { note } : {}) } : d
+        );
+        return () => {
+          this.documents = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/documents", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: docId,
+            status,
+            ...(note !== undefined ? { note } : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.document) {
+          this.documents = this.documents.map((d) =>
+            d.id === docId ? { ...d, ...payload.document } : d
+          );
+        }
+      },
+    });
+    return res.ok;
+  }
+
+  async createDeal(
+    deal: Omit<Deal, "id"> & { id?: string; leadId?: string }
+  ): Promise<Deal | null> {
+    const optimisticId = deal.id || generateUuid();
+    const res = await this.executeWithRollback<{ deal?: Deal }>({
+      errorTitle: "Failed to register deal",
+      applyOptimistic: () => {
+        const prev = [...this.deals];
+        const newDeal: Deal = { ...deal, id: optimisticId };
+        this.deals = [newDeal, ...this.deals.filter((d) => d && d.id !== optimisticId)];
+        return () => {
+          this.deals = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/commissions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(deal.leadId ? { leadId: deal.leadId } : {}),
+            leadName: deal.leadName,
+            propertyTitle: deal.propertyTitle,
+            locality: deal.locality,
+            builder: deal.builder,
+            dealValue: deal.dealValue,
+            commissionRate: deal.commissionRate,
+            commissionAmount: deal.commissionAmount,
+            agentSplit: deal.agentSplit,
+            agentName: deal.agentName,
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.deal) {
+          this.deals = this.deals.map((d) => (d.id === optimisticId ? payload.deal! : d));
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.deal || this.deals[0] || null;
+  }
+
+  async createChatterMessage(
+    msg: Omit<ChatterMessage, "id" | "createdAt"> & { id?: string }
+  ): Promise<ChatterMessage | null> {
+    const optimisticId = msg.id || generateUuid();
+    const res = await this.executeWithRollback<{ chatter?: ChatterMessage }>({
+      errorTitle: "Failed to save note",
+      applyOptimistic: () => {
+        const prev = [...this.chatterMessages];
+        const newMsg: ChatterMessage = {
+          ...msg,
+          id: optimisticId,
+          createdAt: new Date().toISOString(),
+        };
+        this.chatterMessages = [...this.chatterMessages, newMsg];
+        return () => {
+          this.chatterMessages = prev;
+        };
+      },
+      request: () =>
+        fetch(`/api/leads/${encodeURIComponent(msg.leadId)}/chatter`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: msg.type,
+            channel: msg.channel,
+            content: msg.content,
+            ...(msg.mentions ? { mentions: msg.mentions } : {}),
+            ...(msg.metadata ? { metadata: msg.metadata } : {}),
+          }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.chatter) {
+          this.chatterMessages = this.chatterMessages.map((m) =>
+            m.id === optimisticId ? payload.chatter! : m
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.chatter || this.chatterMessages[this.chatterMessages.length - 1] || null;
+  }
+
+  async createReferral(input: {
+    referrerName: string;
+    relation: string;
+    rewardAmount?: string;
+    rewardStatus?: "No reward yet" | "Due" | "Paid";
+  }): Promise<Referral | null> {
+    const optimisticId = generateUuid();
+    const res = await this.executeWithRollback<{ referral?: Referral }>({
+      errorTitle: "Failed to enroll referrer",
+      applyOptimistic: () => {
+        const prev = [...this.referrals];
+        const rec: Referral = {
+          id: optimisticId,
+          referrerName: input.referrerName,
+          relation: input.relation,
+          leadsSent: 0,
+          closedDeals: 0,
+          rewardAmount: input.rewardAmount || "₹0",
+          rewardStatus: input.rewardStatus || "No reward yet",
+        };
+        this.referrals = [rec, ...this.referrals];
+        return () => {
+          this.referrals = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/referrals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.referral) {
+          this.referrals = this.referrals.map((r) =>
+            r.id === optimisticId ? payload.referral! : r
+          );
+        }
+      },
+    });
+    if (!res.ok) return null;
+    return res.payload?.referral || this.referrals[0] || null;
+  }
+
+  async payReferralReward(id: string): Promise<boolean> {
+    const res = await this.executeWithRollback<{ referral?: Referral }>({
+      errorTitle: "Failed to update referral payout",
+      applyOptimistic: () => {
+        const prev = this.referrals.map((r) => ({ ...r }));
+        this.referrals = this.referrals.map((r) =>
+          r.id === id ? { ...r, rewardStatus: "Paid" as const } : r
+        );
+        return () => {
+          this.referrals = prev;
+        };
+      },
+      request: () =>
+        fetch("/api/referrals", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, rewardStatus: "Paid" }),
+        }),
+      onSuccess: (payload) => {
+        if (payload?.referral) {
+          this.referrals = this.referrals.map((r) =>
+            r.id === id ? { ...r, ...payload.referral } : r
+          );
+        }
+      },
+    });
+    return res.ok;
   }
 }
 

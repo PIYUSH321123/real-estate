@@ -139,92 +139,75 @@ export default function DashboardPage() {
   const [followUpFilter, setFollowUpFilter] = React.useState<"all" | "overdue">("all")
 
   // Handle Add Lead
-  const handleAddLeadSubmit = (e: React.FormEvent) => {
+  const handleAddLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!leadName || !leadMobile) return
 
-    const newLead = crmStore.addLead({
-      name: leadName,
-      mobile: leadMobile,
-      bhk: leadBhk,
-      locality: leadLocality,
-      city: "",
-      budgetDisplay: leadBudget,
-      source: leadSource,
-      assignedAgent: leadAssignedAgent || activeAgent.name || "Unassigned",
-      status: "New",
-      tags: leadLocality ? [leadLocality] : [],
-    })
-
     try {
-      fetch("/api/leads", {
+      const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newLead.name,
-          mobile: newLead.mobile,
-          email: newLead.email,
-          bhk: newLead.bhk,
-          locality: newLead.locality,
-          budgetDisplay: newLead.budgetDisplay,
-          source: newLead.source,
-          assignedAgent: newLead.assignedAgent,
+          name: leadName,
+          mobile: leadMobile,
+          bhk: leadBhk,
+          locality: leadLocality,
+          budgetDisplay: leadBudget,
+          source: leadSource,
+          assignedAgent: leadAssignedAgent || activeAgent.name || "Unassigned",
           forceCreateReason: "Manual Agent Entry",
-          allowDuplicate: true,
         }),
-      }).catch(() => {})
-    } catch {}
-
-    setLeadName("")
-    setLeadMobile("")
-    setLeadAssignedAgent("")
-    setAddLeadOpen(false)
-    toast.success("Lead Created Successfully", {
-      description: `${newLead.name} (${newLead.bhk}, ${newLead.locality}) added to pipeline.`,
-    })
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error("Failed to create lead", { description: payload.error || "Please check lead fields." })
+        return
+      }
+      await crmStore.syncFromServer(true)
+      setLeadName("")
+      setLeadMobile("")
+      setLeadAssignedAgent("")
+      setAddLeadOpen(false)
+      toast.success("Lead Created Successfully", {
+        description: `${leadName} added to pipeline.`,
+      })
+    } catch {
+      toast.error("Network error while creating lead")
+    }
   }
 
   // Handle Quick Task Actions
-  const handleTaskDone = (taskId: string, leadName: string) => {
-    const next = followUps.filter((t) => t.id !== taskId)
-    crmStore.updateFollowUps(next)
-    fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "complete" }),
-    }).catch(() => {})
+  const handleTaskDone = async (taskId: string, leadName: string) => {
+    const updated = await crmStore.completeTask(taskId, activeAgent.name || "User", activeAgent.userRole || "SALES_AGENT")
+    if (!updated) return
     toast.success("Follow-up Completed", {
       description: `Task for ${leadName} marked as completed.`,
     })
   }
 
-  const handleTaskSnooze = (taskId: string, leadName: string) => {
-    const next = followUps.map((t) =>
-      t.id === taskId
-        ? { ...t, status: "Due today" as const, overdueDays: undefined, dueTime: "Tomorrow" }
-        : t
-    )
-    crmStore.updateFollowUps(next)
-    fetch(`/api/tasks/${taskId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "snooze", snoozePreset: "tomorrow" }),
-    }).catch(() => {})
+  const handleTaskSnooze = async (taskId: string, leadName: string) => {
+    const updated = await crmStore.snoozeTask(taskId, "tomorrow", activeAgent.name || "User")
+    if (!updated) return
     toast.success("Task Snoozed +1 Day", {
       description: `Follow-up for ${leadName} moved to tomorrow.`,
     })
   }
 
-  const handleBulkComplete = () => {
+  const handleBulkComplete = async () => {
     const idsToComplete = Object.keys(selectedTasks).filter((id) => selectedTasks[id])
     if (idsToComplete.length === 0) return
 
-    const next = followUps.filter((t) => !idsToComplete.includes(t.id))
-    crmStore.updateFollowUps(next)
+    let succeeded = 0
+    for (const taskId of idsToComplete) {
+      const ok = await crmStore.completeTask(taskId, activeAgent.name || "User", activeAgent.userRole || "SALES_AGENT")
+      if (ok) succeeded++
+    }
     setSelectedTasks({})
-    toast.success(`${idsToComplete.length} Tasks Marked Done`, {
-      description: "Batch task updates committed.",
-    })
+    if (succeeded > 0) {
+      toast.success(`${succeeded} Tasks Marked Done`, {
+        description: "Task updates committed to PostgreSQL.",
+      })
+    }
   }
 
   const openLeadDrawer = (leadId: string) => {
@@ -1082,8 +1065,9 @@ export default function DashboardPage() {
                                 <TooltipTrigger asChild>
                                   <button
                                     type="button"
-                                    onClick={() => window.open("tel:+919890145210", "_self")}
-                                    className="p-1 rounded-md hover:bg-[#E3F2EF] text-[#0F766E] transition-colors"
+                                    disabled={!f.leadMobile}
+                                    onClick={() => f.leadMobile && window.open(`tel:${f.leadMobile}`, "_self")}
+                                    className="p-1 rounded-md hover:bg-[#E3F2EF] text-[#0F766E] transition-colors disabled:opacity-40"
                                     aria-label="Call lead"
                                   >
                                     <Phone className="size-3.5" />
@@ -1096,8 +1080,15 @@ export default function DashboardPage() {
                                 <TooltipTrigger asChild>
                                   <button
                                     type="button"
-                                    onClick={() => window.open("https://wa.me/919890145210", "_blank")}
-                                    className="p-1 rounded-md hover:bg-[#D9F2E3] text-[#25D366] transition-colors"
+                                    disabled={!f.leadMobile}
+                                    onClick={() =>
+                                      f.leadMobile &&
+                                      window.open(
+                                        `https://wa.me/${f.leadMobile.replace(/[^0-9]/g, "")}`,
+                                        "_blank"
+                                      )
+                                    }
+                                    className="p-1 rounded-md hover:bg-[#D9F2E3] text-[#25D366] transition-colors disabled:opacity-40"
                                     aria-label="WhatsApp lead"
                                   >
                                     <MessageSquare className="size-3.5" />

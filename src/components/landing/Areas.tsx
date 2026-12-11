@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Property } from "@/types/real-estate";
+import { SITE_CONFIG } from "@/config/site-config";
 
 interface AreasProps {
   areas: string[];
@@ -9,16 +10,13 @@ interface AreasProps {
   onSelectArea: (area: string) => void;
 }
 
-const AREA_NOTES: Record<string, string> = {
-  Baner: "High Street dining & metro corridor",
-  Wakad: "Expressway & IT park proximity",
-  Kharadi: "EON IT Hub & luxury gated villas",
-  Hinjewadi: "Pune's premier tech & retail hub",
-  Hadapsar: "Magarpatta & SP Infocity belt",
-  Lonavala: "Sahyadri hills & Pavna lake escapes",
-};
+const AREA_NOTES: Record<string, string> = Object.fromEntries(
+  SITE_CONFIG.areas.map((a) => [a.name, a.note])
+);
 
 export function Areas({ areas, properties, onSelectArea }: AreasProps) {
+  const displayAreas = areas.length > 0 ? areas : SITE_CONFIG.areas.map((a) => a.name);
+
   const handleAreaClick = (area: string) => {
     onSelectArea(area);
     const el = document.getElementById("homes");
@@ -26,20 +24,20 @@ export function Areas({ areas, properties, onSelectArea }: AreasProps) {
   };
 
   return (
-    <section className="gh-block" id="areas" aria-label="Explore Pune Areas">
+    <section className="gh-block" id="areas" aria-label={`Explore ${SITE_CONFIG.city} Areas`}>
       <div className="gh-head">
         <div>
           <span className="gh-pill-eyebrow">
             <i aria-hidden="true" />
             Where we work
           </span>
-          <h2>Pick your side of Pune</h2>
+          <h2>Pick your side of {SITE_CONFIG.city}</h2>
         </div>
         <p>Select a neighbourhood to filter verified listings in that micro-market.</p>
       </div>
 
       <div className="gh-areas" role="group" aria-label="Select an area to view listings">
-        {areas.map((a, idx) => {
+        {displayAreas.map((a, idx) => {
           const count = properties.filter((l) => l.locality === a).length;
           const label = count === 1 ? "1 home" : `${count} homes`;
           const indexStr = String(idx + 1).padStart(2, "0");
@@ -50,7 +48,7 @@ export function Areas({ areas, properties, onSelectArea }: AreasProps) {
               type="button"
               className="gh-area"
               onClick={() => handleAreaClick(a)}
-              aria-label={`Show ${label} in ${a}, Pune`}
+              aria-label={`Show ${label} in ${a}, ${SITE_CONFIG.city}`}
             >
               <div className="gh-area-top">
                 <span className="gh-area-idx">{indexStr}</span>
@@ -59,7 +57,7 @@ export function Areas({ areas, properties, onSelectArea }: AreasProps) {
               <div className="gh-area-main">
                 <div>
                   <b>{a}</b>
-                  <span>{AREA_NOTES[a] || "Pune"}</span>
+                  <span>{AREA_NOTES[a] || SITE_CONFIG.city}</span>
                 </div>
                 <span className="gh-area-arrow" aria-hidden="true">
                   <svg

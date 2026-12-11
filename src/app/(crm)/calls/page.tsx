@@ -167,7 +167,7 @@ export default function CallsHubPage() {
       channel: "voice",
       purpose: "service",
       phoneNumber: e164,
-      tenantId: "tenant-demo",
+      tenantId: store.currentUser?.companyId || "workspace",
       leadId: lead?.id,
     })
 
@@ -217,51 +217,35 @@ export default function CallsHubPage() {
   }
 
   // Save Call Outcome
-  const handleSaveOutcome = (e: React.FormEvent) => {
+  const handleSaveOutcome = async (e: React.FormEvent) => {
     e.preventDefault()
 
     const clientTitle = selectedLeadForCall?.name || dialledNumber || "Client"
-    const newRecord: CallRecord = {
-      id: `call-${Date.now()}`,
-      callerName: clientTitle,
-      callerPhone: dialledNumber || selectedLeadForCall?.mobile || "+91 98000 00000",
-      time: "Just now",
-      duration: `${Math.floor(callDuration / 60)}m ${callDuration % 60}s`,
-      type: "outbound",
-      status: "Completed",
-      outcome: callOutcome,
-      aiSummary: callNotes || `Telecalling discussion completed. Client reaction: ${callOutcome}.`,
-      hasRecording: true,
-    }
+    const durationStr = `${Math.floor(callDuration / 60)}m ${callDuration % 60}s`
 
-    setLocalCalls((prev) => [newRecord, ...prev])
-    fetch("/api/calls", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        leadId: selectedLeadForCall?.id,
-        phone: dialledNumber,
-        outcome: callOutcome,
-        notes: callNotes,
-        duration: newRecord.duration,
-      }),
-    })
-      .then(() => store.syncFromServer(true))
-      .catch(() => {})
-
-    if (selectedLeadForCall) {
-      store.addActivity({
-        leadId: selectedLeadForCall.id,
-        type: "call",
-        title: `Outbound Call - ${callOutcome}`,
-        description: `Duration: ${newRecord.duration}. Notes: ${callNotes || "Call logged via Dialler."}`,
-        createdByName: activeAgent.name,
+    try {
+      const res = await fetch("/api/calls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: selectedLeadForCall?.id,
+          phone: dialledNumber,
+          outcome: callOutcome,
+          notes: callNotes,
+          duration: durationStr,
+        }),
       })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error("Failed to log call outcome", { description: payload.error || "Please try again." })
+        return
+      }
+      await store.syncFromServer(true)
 
-      if (autoScheduleVisit && callOutcome === "Site Visit Booked" && properties[0]) {
+      if (selectedLeadForCall && autoScheduleVisit && callOutcome === "Site Visit Booked" && properties[0]) {
         const defaultProp = properties[0]
-        store.updateLeadStatus(selectedLeadForCall.id, "Site visit scheduled")
-        store.addSiteVisit({
+        await store.moveLeadStage(selectedLeadForCall.id, "Site visit scheduled", activeAgent.name)
+        await store.createSiteVisit({
           leadId: selectedLeadForCall.id,
           leadName: selectedLeadForCall.name,
           leadMobile: selectedLeadForCall.mobile,
@@ -274,16 +258,18 @@ export default function CallsHubPage() {
           agentName: activeAgent.name || "Unassigned",
         })
       }
+
+      setOutcomeModalOpen(false)
+      setCallNotes("")
+      setCallDuration(0)
+      setSelectedLeadForCall(null)
+
+      toast.success("Call Outcome Logged", {
+        description: `Logged outcome "${callOutcome}" and updated CRM history.`,
+      })
+    } catch {
+      toast.error("Network error while logging call")
     }
-
-    setOutcomeModalOpen(false)
-    setCallNotes("")
-    setCallDuration(0)
-    setSelectedLeadForCall(null)
-
-    toast.success("Call Outcome Logged", {
-      description: `Logged outcome "${callOutcome}" and updated CRM history.`,
-    })
   }
 
   // Simulate audio recording playback
@@ -595,15 +581,16 @@ export default function CallsHubPage() {
                         {task.task}
                       </div>
                       <span className="text-[10px] font-bold text-[#0F766E] block mt-1">
-                        {task.leadMobile || "+91 98220 54321"}
+                        {task.leadMobile || "No phone on file"}
                       </span>
                     </div>
 
                     <Button
                       size="sm"
-                      onClick={() => handleStartCall(task.leadMobile || "+91 98220 54321")}
+                      disabled={!task.leadMobile}
+                      onClick={() => task.leadMobile && handleStartCall(task.leadMobile)}
                       className="bg-[#0F766E] hover:bg-[#0d655e] text-white size-8 p-0 rounded-lg shrink-0 cursor-pointer shadow-2xs"
-                      title="Call Client"
+                      title={task.leadMobile ? "Call Client" : "Phone number unavailable"}
                     >
                       <Phone className="size-3.5" />
                     </Button>

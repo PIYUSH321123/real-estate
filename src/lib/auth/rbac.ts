@@ -1,4 +1,10 @@
-import { Lead, SiteVisit, FollowUpTask, UserRole, TeamMember, Property, Deal } from "@/types/real-estate";
+import { CANONICAL_USER_ROLES, UserRole } from "@/types/real-estate";
+
+export const CANONICAL_ROLES = CANONICAL_USER_ROLES;
+
+export function isCanonicalRole(role: unknown): role is UserRole {
+  return typeof role === "string" && (CANONICAL_ROLES as readonly string[]).includes(role);
+}
 
 export type Permission =
   // 1. Leads
@@ -40,17 +46,22 @@ export type Permission =
   | "commission:view_team"
   | "commission:view_own"
   | "commission:edit"
+  | "commissions:manage"
   // 7. Campaigns
   | "campaigns:view"
   | "campaigns:manage"
-  // 8. AI Call Scripts
+  // 8. AI Call Scripts & AI Calls
   | "ai_scripts:view"
   | "ai_scripts:draft"
   | "ai_scripts:publish"
-  // 9. Automations
+  | "ai_calls:evaluate"
+  // 9. Automations & Tasks
   | "automations:view"
   | "automations:manage_all"
   | "automations:manage_team"
+  | "tasks:view_all"
+  | "tasks:view_own"
+  | "tasks:create"
   // 10. Compliance
   | "compliance:view"
   | "compliance:manage"
@@ -59,53 +70,91 @@ export type Permission =
   | "reports:view_team"
   | "reports:view_own"
   | "reports:view_marketing"
+  | "team_reports:view"
+  | "team_reports:manage"
   // 12. Users & Roles
   | "users:view_all"
   | "users:view_team"
   | "users:manage"
-  // 13. Billing
-  | "billing:manage";
+  // 13. Billing & Backup & Notifications
+  | "billing:manage"
+  | "data_backup:export"
+  | "data_backup:import"
+  | "notifications:view";
+
+const ADMIN_PERMISSIONS: Permission[] = [
+  "leads:view_all",
+  "leads:create",
+  "leads:edit",
+  "leads:delete",
+  "leads:reassign",
+  "leads:export",
+  "phone:view_full",
+  "properties:view_all",
+  "properties:create",
+  "properties:edit",
+  "properties:delete",
+  "site_visits:view_all",
+  "site_visits:book",
+  "site_visits:edit",
+  "site_visits:delete",
+  "deals:view_all",
+  "deals:create",
+  "deals:edit",
+  "deals:delete",
+  "deals:approve",
+  "commission:view_all",
+  "commission:edit",
+  "commissions:manage",
+  "campaigns:view",
+  "campaigns:manage",
+  "ai_scripts:view",
+  "ai_scripts:publish",
+  "ai_calls:evaluate",
+  "automations:view",
+  "automations:manage_all",
+  "tasks:view_all",
+  "tasks:create",
+  "compliance:view",
+  "compliance:manage",
+  "reports:view_all",
+  "team_reports:view",
+  "team_reports:manage",
+  "users:view_all",
+  "users:manage",
+  "billing:manage",
+  "data_backup:export",
+  "data_backup:import",
+  "notifications:view",
+];
+
+const AGENT_PERMISSIONS: Permission[] = [
+  "leads:view_own",
+  "leads:create",
+  "leads:edit",
+  "phone:view_masked_only",
+  "properties:view_all",
+  "properties:create",
+  "properties:edit",
+  "site_visits:view_own",
+  "site_visits:book",
+  "site_visits:edit",
+  "deals:view_own",
+  "deals:create",
+  "deals:edit",
+  "commission:view_own",
+  "tasks:view_own",
+  "tasks:create",
+  "reports:view_own",
+  "team_reports:view",
+  "notifications:view",
+];
 
 /**
- * PropPilot Canonical Role -> Permission Map (Page 6 Specification)
+ * PropPilot Canonical Role -> Permission Map (Least Privilege)
  */
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
-  ADMIN: [
-    "leads:view_all",
-    "leads:create",
-    "leads:edit",
-    "leads:delete",
-    "leads:reassign",
-    "leads:export",
-    "phone:view_full",
-    "properties:view_all",
-    "properties:create",
-    "properties:edit",
-    "properties:delete",
-    "site_visits:view_all",
-    "site_visits:book",
-    "site_visits:edit",
-    "site_visits:delete",
-    "deals:view_all",
-    "deals:create",
-    "deals:edit",
-    "deals:delete",
-    "deals:approve",
-    "commission:view_all",
-    "commission:edit",
-    "campaigns:view",
-    "campaigns:manage",
-    "ai_scripts:view",
-    "ai_scripts:publish",
-    "automations:view",
-    "automations:manage_all",
-    "compliance:view",
-    "compliance:manage",
-    "reports:view_all",
-    "users:view_all",
-    "users:manage",
-    "billing:manage",
-  ],
+  ADMIN: ADMIN_PERMISSIONS,
 
   SALES_MANAGER: [
     "leads:view_team",
@@ -126,42 +175,36 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "commission:view_team",
     "campaigns:view",
     "ai_scripts:view",
+    "ai_calls:evaluate",
     "automations:view",
     "automations:manage_team",
+    "tasks:view_all",
+    "tasks:create",
     "compliance:view",
     "reports:view_team",
+    "team_reports:view",
+    "team_reports:manage",
     "users:view_team",
+    "notifications:view",
   ],
 
-  SALES_AGENT: [
-    "leads:view_own",
-    "leads:create",
-    "leads:edit",
-    "phone:view_full",
-    "properties:view_all",
-    "properties:create",
-    "properties:edit",
-    "site_visits:view_own",
-    "site_visits:book",
-    "site_visits:edit",
-    "deals:view_own",
-    "deals:create",
-    "deals:edit",
-    "commission:view_own",
-    "reports:view_own",
-  ],
+  SALES_AGENT: AGENT_PERMISSIONS,
 
   TELECALLER: [
     "leads:view_own",
     "leads:view_unassigned",
     "leads:create",
     "leads:edit",
-    "phone:view_full",
+    "phone:view_masked_only",
     "properties:view_all",
     "site_visits:book",
     "commission:view_own",
     "ai_scripts:view",
+    "ai_calls:evaluate",
+    "tasks:view_own",
+    "tasks:create",
     "reports:view_own",
+    "notifications:view",
   ],
 
   MARKETING: [
@@ -173,9 +216,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "campaigns:manage",
     "ai_scripts:view",
     "ai_scripts:draft",
+    "ai_calls:evaluate",
     "automations:view",
     "compliance:view",
     "reports:view_marketing",
+    "notifications:view",
   ],
 
   CHANNEL_PARTNER: [
@@ -185,19 +230,20 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "properties:view_shared_only",
     "site_visits:view_own",
     "deals:view_own",
-    "commission:view_own",
-    "reports:view_own",
+    "notifications:view",
   ],
 };
 
-export function hasPermission(role: UserRole, permission: Permission): boolean {
+export function hasPermission(role: UserRole | string, permission: Permission): boolean {
+  if (!isCanonicalRole(role)) {
+    return false;
+  }
   const permissions = ROLE_PERMISSIONS[role] || [];
   return permissions.includes(permission);
 }
 
 /**
- * PropPilot Phone Masking Engine (Page 6 Rule 2):
- * Mask phone numbers for Marketing and Channel Partners at API layer.
+ * PropPilot Phone Masking Engine:
  * Example: "+91 98901 45210" -> "+91 98XXX XX210"
  */
 export function maskPhoneNumber(phone?: string | null): string {
@@ -205,7 +251,6 @@ export function maskPhoneNumber(phone?: string | null): string {
   const cleaned = phone.trim();
   if (cleaned.length <= 6) return "******";
 
-  // E.164 +919890145210 format
   if (cleaned.startsWith("+91")) {
     const digits = cleaned.slice(3).replace(/\D/g, "");
     if (digits.length === 10) {
@@ -213,7 +258,6 @@ export function maskPhoneNumber(phone?: string | null): string {
     }
   }
 
-  // General format: Keep first 2 and last 3 digits
   const visibleStart = cleaned.slice(0, Math.min(4, cleaned.length));
   const visibleEnd = cleaned.slice(-3);
   return `${visibleStart}*****${visibleEnd}`;
@@ -221,26 +265,25 @@ export function maskPhoneNumber(phone?: string | null): string {
 
 /**
  * Evaluates whether phone numbers must be masked for the given role.
- * Owner and Manager: always full.
- * Agent & Telecaller: full for own assigned records, masked for others.
- * Marketing & Channel Partner: strictly masked across the board.
  */
-export function shouldMaskPhone(role: UserRole, isOwnLead: boolean = false): boolean {
-  if (role === "ADMIN" || role === "SALES_MANAGER") {
+export function shouldMaskPhone(role: UserRole | string, isOwnLead: boolean = false): boolean {
+  if (!isCanonicalRole(role)) {
+    return true;
+  }
+  if (hasPermission(role, "phone:view_full")) {
     return false;
   }
   if (role === "SALES_AGENT" || role === "TELECALLER") {
     return !isOwnLead;
   }
-  // Marketing and Channel Partner: always masked (Page 6 Rule 2)
   return true;
 }
 
 /**
- * Lead export eligibility (Page 6 Rule: Owner only, with OTP).
+ * Lead export eligibility (Owner / Company Admin only).
  */
 export function canExportLeads(role: UserRole): boolean {
-  return role === "ADMIN";
+  return hasPermission(role, "data_backup:export");
 }
 
 /**
@@ -248,18 +291,16 @@ export function canExportLeads(role: UserRole): boolean {
  */
 export function filterByRoleScope<T extends { assignedAgent?: string; agentName?: string }>(
   items: T[],
-  role: UserRole,
+  role: UserRole | string,
   currentUserName: string
 ): T[] {
-  if (role === "ADMIN") {
-    return items;
+  if (!isCanonicalRole(role)) {
+    return [];
   }
-  if (role === "SALES_MANAGER") {
-    // Sales Manager sees team leads
+  if (role === "ADMIN" || role === "SALES_MANAGER") {
     return items;
   }
   if (role === "TELECALLER") {
-    // Pre-sales sees own leads + unassigned leads
     return items.filter((item) => {
       const owner = (item.assignedAgent || item.agentName || "").toLowerCase().trim();
       const user = currentUserName.toLowerCase().trim();
@@ -267,10 +308,8 @@ export function filterByRoleScope<T extends { assignedAgent?: string; agentName?
     });
   }
   if (role === "MARKETING") {
-    // Marketing sees all leads (for audience selection)
     return items;
   }
-  // SALES_AGENT and CHANNEL_PARTNER see only records assigned to themselves
   return items.filter((item) => {
     const owner = item.assignedAgent || item.agentName;
     return owner?.toLowerCase().trim() === currentUserName.toLowerCase().trim();
@@ -291,21 +330,25 @@ export function filterPropertiesByRole<T extends { isShared?: boolean }>(
 }
 
 /**
- * Module access determination for sidebar navigation (Page 6 Role Matrix).
+ * Module access determination for sidebar navigation.
  */
-export function canAccessSidebarModule(role: UserRole, moduleId: string): boolean {
+export function canAccessSidebarModule(role: UserRole | string, moduleId: string): boolean {
+  if (!isCanonicalRole(role)) {
+    return false;
+  }
+  const isAdmin = role === "ADMIN";
   switch (moduleId) {
     case "compliance":
-      return role === "ADMIN" || role === "SALES_MANAGER" || role === "MARKETING";
+      return isAdmin || role === "SALES_MANAGER" || role === "MARKETING";
     case "billing":
     case "data-backup":
-      return role === "ADMIN";
+      return isAdmin;
     case "ai-voice":
-      return role === "ADMIN" || role === "SALES_MANAGER" || role === "TELECALLER" || role === "MARKETING";
+      return isAdmin || role === "SALES_MANAGER" || role === "TELECALLER" || role === "MARKETING";
     case "campaigns":
     case "marketing":
     case "lead-sources":
-      return role === "ADMIN" || role === "SALES_MANAGER" || role === "MARKETING";
+      return isAdmin || role === "SALES_MANAGER" || role === "MARKETING";
     case "site-visits":
       return role !== "MARKETING";
     case "calls":
@@ -319,7 +362,7 @@ export function canAccessSidebarModule(role: UserRole, moduleId: string): boolea
       return true;
     case "team-reports":
     case "activity-management":
-      return role === "ADMIN" || role === "SALES_MANAGER";
+      return isAdmin || role === "SALES_MANAGER";
     default:
       return true;
   }

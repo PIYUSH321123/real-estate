@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SITE_CONFIG } from "@/config/site-config";
 import { Property } from "@/types/real-estate";
 import { getPublicProperties } from "@/lib/services/property-service";
 import { toast } from "sonner";
@@ -281,7 +282,7 @@ export default function GharsetuPublicLandingPage() {
                 <strong>Super Area:</strong> {detailModalProperty.sqft.toLocaleString("en-IN")} sq ft
               </div>
               <div>
-                <strong>Locality:</strong> {detailModalProperty.locality}, Pune
+                <strong>Locality:</strong> {detailModalProperty.locality}, {SITE_CONFIG.city}
               </div>
               <div>
                 <strong>Possession:</strong> {detailModalProperty.possessionDate || "Immediate"}

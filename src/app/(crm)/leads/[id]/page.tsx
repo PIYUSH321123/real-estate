@@ -76,6 +76,14 @@ export default function LeadDetailPage() {
   const activeAgent = useActiveAgent();
   const agents = useAgentList();
 
+  const [fetchedLead, setFetchedLead] = React.useState<Lead | null>(null);
+  const [isLoadingLead, setIsLoadingLead] = React.useState(Boolean(leadId));
+  const [leadLoadError, setLeadLoadError] = React.useState<string | null>(null);
+  const [activities, setActivities] = React.useState<CrmActivity[]>([]);
+  const [chatterMessages, setChatterMessages] = React.useState<ChatterMessage[]>([]);
+  const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false);
+  const [lostModalOpen, setLostModalOpen] = React.useState(false);
+
   // Subscribe to store updates
   const [storeTick, setStoreTick] = React.useState(0);
   React.useEffect(() => {
@@ -84,24 +92,53 @@ export default function LeadDetailPage() {
     });
   }, []);
 
+  React.useEffect(() => {
+    if (!leadId) return;
+    let active = true;
+    fetch(`/api/leads/${encodeURIComponent(leadId)}`, { cache: "no-store" })
+      .then(async (res) => {
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(payload.error || "Lead not found");
+        if (active && payload.lead) {
+          const loaded = payload.lead as Lead;
+          setFetchedLead(loaded);
+          if (!gharsetuStore.leads.some((l) => l.id === loaded.id)) {
+            gharsetuStore.leads = [loaded, ...gharsetuStore.leads];
+          }
+          if (Array.isArray(payload.crmActivities)) {
+            setActivities(payload.crmActivities);
+          }
+          if (Array.isArray(payload.chatter)) {
+            setChatterMessages(payload.chatter);
+          }
+          setLeadLoadError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setLeadLoadError(err instanceof Error ? err.message : "Failed to load lead");
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingLead(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [leadId]);
+
   // Find lead by ID
   const lead: Lead | null = React.useMemo(() => {
-    return gharsetuStore.leads.find((l) => l.id === leadId) || null;
-  }, [leadId, storeTick]);
-
-  // Chatter & Activities State
-  const [activities, setActivities] = React.useState<CrmActivity[]>([]);
-  const [chatterMessages, setChatterMessages] = React.useState<ChatterMessage[]>([]);
-  const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false);
-  const [lostModalOpen, setLostModalOpen] = React.useState(false);
+    return gharsetuStore.leads.find((l) => l.id === leadId) || fetchedLead || null;
+  }, [leadId, storeTick, fetchedLead]);
 
   // Fetch / Sync Activities & Chatter
   const refreshChatterAndActivities = React.useCallback(() => {
     if (!lead) return;
     const acts = gharsetuStore.getCrmActivitiesForLead(lead.id);
     const chats = gharsetuStore.getChatterForLead(lead.id);
-    setActivities([...acts]);
-    setChatterMessages([...chats]);
+    if (acts.length > 0) setActivities([...acts]);
+    if (chats.length > 0) setChatterMessages([...chats]);
   }, [lead?.id]);
 
   React.useEffect(() => {
@@ -110,18 +147,19 @@ export default function LeadDetailPage() {
 
   // AI Next Action Trigger
   const [executedAction, setExecutedAction] = React.useState(false);
-  const handleDoItForMe = () => {
+  const handleDoItForMe = async () => {
     if (!lead) return;
-    setExecutedAction(true);
-    gharsetuStore.addChatterMessage({
+    const saved = await gharsetuStore.createChatterMessage({
       leadId: lead.id,
       type: "system_log",
       channel: "system",
-      content: `AI Action Executed by ${activeAgent.name}: Sent 2 pre-sanctioned loan options and dispatched AC cab pickup for site visit.`,
+      content: `Follow-up note logged by ${activeAgent.name}: prepared loan partner comparison and site-visit checklist.`,
       authorName: activeAgent.name,
     });
-    toast.success("AI Action Executed Successfully", {
-      description: "Dispatched loan partner options and calendar invite on WhatsApp.",
+    if (!saved) return;
+    setExecutedAction(true);
+    toast.success("Action Note Logged", {
+      description: "Saved action summary to lead chatter in PostgreSQL.",
     });
     refreshChatterAndActivities();
   };
@@ -135,7 +173,7 @@ export default function LeadDetailPage() {
       return;
     }
 
-    const res = gharsetuStore.moveLeadStage(
+    const res = await gharsetuStore.moveLeadStage(
       lead.id,
       newStage,
       activeAgent.name,
@@ -143,12 +181,13 @@ export default function LeadDetailPage() {
     );
 
     if (res.success) {
+      if (res.lead) setFetchedLead(res.lead);
       toast.success(`Stage Updated: ${newStage}`, {
         description: `Lead moved from ${lead.status} to ${newStage}.`,
       });
       if (newStage === "Booked / Won" || newStage === "Won") {
         toast.success("Deal Booked & Won! 🏆", {
-          description: "Revenue opportunity closed and registered in store.",
+          description: "Revenue opportunity closed and registered in PostgreSQL.",
         });
       }
       refreshChatterAndActivities();
@@ -160,7 +199,7 @@ export default function LeadDetailPage() {
   // Handle Lost Confirmation from Modal
   const handleConfirmLost = async (reasonCode: string, reasonLabel: string, feedback: string) => {
     if (!lead) return;
-    const res = gharsetuStore.moveLeadStage(
+    const res = await gharsetuStore.moveLeadStage(
       lead.id,
       "Lost",
       activeAgent.name,
@@ -170,6 +209,7 @@ export default function LeadDetailPage() {
     );
 
     if (res.success) {
+      if (res.lead) setFetchedLead(res.lead);
       toast.success("Deal Marked as Lost", {
         description: `Reason recorded: ${reasonLabel}`,
       });
@@ -215,9 +255,13 @@ export default function LeadDetailPage() {
         <div className="size-16 rounded-full bg-[#E3F2EF] text-[#0F766E] flex items-center justify-center mb-4">
           <User className="size-8" />
         </div>
-        <h2 className="text-xl font-bold text-[#14211C]">Lead Not Found</h2>
+        <h2 className="text-xl font-bold text-[#14211C]">
+          {isLoadingLead ? "Loading Lead..." : leadLoadError ? "Unable to Load Lead" : "Lead Not Found"}
+        </h2>
         <p className="text-xs text-[#5B6B65] mt-1 mb-6 max-w-sm">
-          The requested lead does not exist in your pipeline or may have been deleted.
+          {isLoadingLead
+            ? "Fetching lead details and chatter timeline..."
+            : leadLoadError || "The requested lead does not exist in your pipeline or may have been deleted."}
         </p>
         <Button
           onClick={() => router.push(`/leads`)}

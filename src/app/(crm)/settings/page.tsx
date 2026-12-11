@@ -55,6 +55,9 @@ export default function SettingsPage() {
   const agents = useAgentList()
 
   // Agency Profile State
+  const [isLoadingSettings, setIsLoadingSettings] = React.useState(true)
+  const [settingsError, setSettingsError] = React.useState<string | null>(null)
+  const [isSavingSettings, setIsSavingSettings] = React.useState(false)
   const [agencyName, setAgencyName] = React.useState("")
   const [reraNumber, setReraNumber] = React.useState("")
   const [gstin, setGstin] = React.useState("")
@@ -63,6 +66,33 @@ export default function SettingsPage() {
   const [supportEmail, setSupportEmail] = React.useState("")
   const [address, setAddress] = React.useState("")
   const [autoWatermarkRera, setAutoWatermarkRera] = React.useState(true)
+
+  React.useEffect(() => {
+    let active = true
+    fetch("/api/settings", { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || "Failed to load settings")
+        if (active && data.company) {
+          setAgencyName(data.company.name || "")
+          setReraNumber(data.company.reraId || "")
+          setSupportPhone(data.company.phone || "")
+          setSupportEmail(data.company.email || "")
+          setSettingsError(null)
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) {
+          setSettingsError(err instanceof Error ? err.message : "Failed to load settings")
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoadingSettings(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Cloud API States
   const [whatsappConnected, setWhatsappConnected] = React.useState(true)
@@ -94,10 +124,34 @@ export default function SettingsPage() {
     }))
   }
 
-  const handleSave = () => {
-    toast.success("Settings & MahaRERA Profile Saved", {
-      description: "Agency credentials, cloud webhooks, and team access permissions updated successfully.",
-    })
+  const handleSave = async () => {
+    setIsSavingSettings(true)
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(agencyName.trim() ? { name: agencyName.trim() } : {}),
+          reraId: reraNumber.trim() || null,
+          phone: supportPhone.trim() || null,
+          email: supportEmail.trim() || null,
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(payload.error || "Failed to save agency settings")
+      }
+      setSettingsError(null)
+      toast.success("Settings & MahaRERA Profile Saved", {
+        description: "Agency profile persisted to PostgreSQL.",
+      })
+    } catch (err: unknown) {
+      toast.error("Save Failed", {
+        description: err instanceof Error ? err.message : "Could not save settings.",
+      })
+    } finally {
+      setIsSavingSettings(false)
+    }
   }
 
   const copyWebhookUrl = (url: string) => {
@@ -115,9 +169,11 @@ export default function SettingsPage() {
           <div className="flex items-center gap-2 mb-1">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#E3F2EF] text-[#0F766E] border border-[#CFE3DE]">
               <ShieldCheck className="size-3.5" />
-              MahaRERA Registration Verified
+              {reraNumber ? "RERA Registered" : "RERA Profile"}
             </span>
-            <span className="text-xs text-[#5B6B65]">· Agency Code: P521-GHS</span>
+            <span className="text-xs text-[#5B6B65]">
+              · {isLoadingSettings ? "Loading workspace..." : settingsError ? settingsError : `Workspace: ${companySlug || "Active"}`}
+            </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
             Settings &amp; Agency RERA Profile
@@ -129,10 +185,11 @@ export default function SettingsPage() {
 
         <Button
           onClick={handleSave}
+          disabled={isSavingSettings || isLoadingSettings}
           className="bg-[#0F766E] hover:bg-[#0D655E] text-white font-semibold text-xs h-9 px-4 flex items-center gap-2 shadow-sm cursor-pointer"
         >
           <Save className="size-4" />
-          <span>Save Changes</span>
+          <span>{isSavingSettings ? "Saving..." : "Save Changes"}</span>
         </Button>
       </div>
 
@@ -264,20 +321,23 @@ export default function SettingsPage() {
                 <div>
                   <div className="font-bold text-[#14211C] flex items-center gap-1.5">
                     <span>WhatsApp Cloud API</span>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-semibold">
-                      Live
+                    <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded font-semibold">
+                      {supportPhone ? "Configured" : "Not Configured"}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#5B6B65]">Number: +91 98220 11223 · Graph API v21.0</div>
+                  <div className="text-[11px] text-[#5B6B65]">
+                    {supportPhone ? `Sender configured (${supportPhone})` : "Configure TWILIO_WHATSAPP_NUMBER in environment"}
+                  </div>
                 </div>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => toast.success("WhatsApp Cloud webhook ping successful! Response: 200 OK (38ms)")}
-                className="h-7 text-[11px] bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] cursor-pointer"
+                disabled
+                title="Coming soon"
+                className="h-7 text-[11px] bg-white text-[#5B6B65] border border-[#CCD4CE] opacity-70"
               >
-                Test Ping
+                Coming soon
               </Button>
             </div>
 
@@ -289,7 +349,7 @@ export default function SettingsPage() {
                   <div className="font-bold text-[#14211C] flex items-center gap-1.5">
                     <span>Meta Lead Ads Webhook</span>
                     <span className="text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.2 rounded font-semibold">
-                      4 Campaigns Active
+                      OAuth Ready
                     </span>
                   </div>
                   <div className="text-[11px] text-[#5B6B65]">Instant lead ingestion from FB/IG lead forms</div>
@@ -298,7 +358,7 @@ export default function SettingsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => copyWebhookUrl(`${process.env.NEXT_PUBLIC_APP_URL || ""}/api/webhooks/meta-ads?tenant=${companySlug}`)}
+                onClick={() => copyWebhookUrl(`${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/api/webhooks/meta-ads?tenant=${companySlug}`)}
                 className="h-7 text-[11px] bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] cursor-pointer flex items-center gap-1"
               >
                 <Copy className="size-3" />
@@ -313,20 +373,21 @@ export default function SettingsPage() {
                 <div>
                   <div className="font-bold text-[#14211C] flex items-center gap-1.5">
                     <span>99acres &amp; MagicBricks Sync</span>
-                    <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-semibold">
-                      Active
+                    <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded font-semibold">
+                      Planned
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#5B6B65]">Auth token: ghs_live_99ac_***789</div>
+                  <div className="text-[11px] text-[#5B6B65]">Manage portal connectors under Integrations</div>
                 </div>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => toast.success("Portal sync active. 8 enquiries received today.")}
-                className="h-7 text-[11px] bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] cursor-pointer"
+                disabled
+                title="Coming soon"
+                className="h-7 text-[11px] bg-white text-[#5B6B65] border border-[#CCD4CE] opacity-70"
               >
-                Verify Sync
+                Coming soon
               </Button>
             </div>
 
@@ -337,8 +398,8 @@ export default function SettingsPage() {
                 <div>
                   <div className="font-bold text-[#14211C] flex items-center gap-1.5">
                     <span>Google Calendar &amp; Maps API</span>
-                    <span className="text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.2 rounded font-semibold">
-                      Synced
+                    <span className="text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded font-semibold">
+                      Planned
                     </span>
                   </div>
                   <div className="text-[11px] text-[#5B6B65]">Route Optimizer &amp; Site visit event dispatch</div>
@@ -347,10 +408,11 @@ export default function SettingsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => toast.success("Google Calendar sync validated for all 4 agents.")}
-                className="h-7 text-[11px] bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] cursor-pointer"
+                disabled
+                title="Coming soon"
+                className="h-7 text-[11px] bg-white text-[#5B6B65] border border-[#CCD4CE] opacity-70"
               >
-                Check
+                Coming soon
               </Button>
             </div>
           </div>
@@ -526,23 +588,27 @@ export default function SettingsPage() {
             {/* Seat Utilization Bar */}
             <div className="p-3 bg-[#F8FAF9] rounded-lg border border-[#E3E7E4] space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#14211C]">Licensed Seat Utilization</span>
-                <span className="text-[#0F766E] font-bold">4 of 10 Seats Used (6 Available)</span>
+                <span className="font-semibold text-[#14211C]">Active Workspace Users</span>
+                <span className="text-[#0F766E] font-bold">{agents.length} Active Member{agents.length === 1 ? "" : "s"}</span>
               </div>
               <div className="w-full bg-[#E3E7E4] h-2 rounded-full overflow-hidden">
-                <div className="bg-[#0F766E] h-full rounded-full" style={{ width: "40%" }} />
+                <div className="bg-[#0F766E] h-full rounded-full" style={{ width: `${Math.min(100, agents.length * 10)}%` }} />
               </div>
               <div className="flex flex-wrap gap-2 pt-1 text-[11px]">
-                {agents.map((ag) => (
-                  <span key={ag.name} className="px-2 py-0.5 rounded bg-white border border-[#CCD4CE] text-[#14211C]">
-                    {ag.name} ({ag.role})
-                  </span>
-                ))}
+                {agents.length === 0 ? (
+                  <span className="text-[#5B6B65]">No active team members loaded yet.</span>
+                ) : (
+                  agents.map((ag) => (
+                    <span key={ag.name} className="px-2 py-0.5 rounded bg-white border border-[#CCD4CE] text-[#14211C]">
+                      {ag.name} ({ag.role})
+                    </span>
+                  ))
+                )}
               </div>
             </div>
 
             <div className="pt-2 text-center text-xs text-[#5B6B65]">
-              Next Billing Cycle: <strong>16 December 2027</strong> · GST Tax Invoice with Input Credit enabled.
+              Billing &amp; subscription status is managed by your workspace administrator.
             </div>
           </div>
         </Card>
