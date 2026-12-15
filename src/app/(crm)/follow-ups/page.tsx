@@ -76,20 +76,25 @@ function FollowUpsContent() {
   const [roleView, setRoleView] = React.useState<"agent" | "owner">("owner");
 
   // Filtering
-  const [statusTab, setStatusTab] = React.useState<"all" | "today" | "overdue" | "upcoming" | "completed">(
-    filterQuery === "overdue" ? "overdue" : filterQuery === "today" ? "today" : "all"
-  );
-
-  React.useEffect(() => {
-    if (
-      filterQuery === "overdue" ||
-      filterQuery === "today" ||
-      filterQuery === "upcoming" ||
-      filterQuery === "completed"
-    ) {
-      setStatusTab(filterQuery);
-    }
-  }, [filterQuery]);
+  const queryKey = filterQuery || "";
+  const derivedFilterTab =
+    queryKey === "overdue" ||
+    queryKey === "today" ||
+    queryKey === "upcoming" ||
+    queryKey === "completed"
+      ? queryKey
+      : "all";
+  const [statusTabOverride, setStatusTabOverride] = React.useState<{
+    query: string;
+    tab: "all" | "today" | "overdue" | "upcoming" | "completed";
+  } | null>(null);
+  const statusTab =
+    statusTabOverride && statusTabOverride.query === queryKey
+      ? statusTabOverride.tab
+      : derivedFilterTab;
+  const setStatusTab = (tab: "all" | "today" | "overdue" | "upcoming" | "completed") => {
+    setStatusTabOverride({ query: queryKey, tab });
+  };
   const [priorityFilter, setPriorityFilter] = React.useState("all");
   const [agentFilter, setAgentFilter] = React.useState("all");
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -101,15 +106,13 @@ function FollowUpsContent() {
   const [taskDesc, setTaskDesc] = React.useState("");
   const [taskType, setTaskType] = React.useState<TaskType>("call");
   const [taskPriority, setTaskPriority] = React.useState<TaskPriority>("High");
-  const [taskAgent, setTaskAgent] = React.useState(activeAgent.name);
+  const [taskAgentOverride, setTaskAgentOverride] = React.useState<string | null>(null);
+  const taskAgent = taskAgentOverride ?? activeAgent.name;
+  const setTaskAgent = setTaskAgentOverride;
   const [taskDate, setTaskDate] = React.useState(
-    new Date().toISOString().split("T")[0]
+    () => new Date().toISOString().split("T")[0]
   );
   const [taskTime, setTaskTime] = React.useState("Today 3:00 PM");
-
-  React.useEffect(() => {
-    setTaskAgent(activeAgent.name);
-  }, [activeAgent.name]);
 
   // Dynamic Scorecards from Store
   const scorecards = React.useMemo(() => {

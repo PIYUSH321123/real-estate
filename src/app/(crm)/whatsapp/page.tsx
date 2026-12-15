@@ -92,13 +92,9 @@ export default function WhatsAppBusinessHubPage() {
   const [searchQuery, setSearchQuery] = React.useState("")
 
   // Active Selected Thread (Lead)
-  const [selectedLeadId, setSelectedLeadId] = React.useState<string>("")
-
-  React.useEffect(() => {
-    if (!selectedLeadId && leads.length > 0) {
-      setSelectedLeadId(leads[0].id)
-    }
-  }, [leads, selectedLeadId])
+  const [selectedLeadIdOverride, setSelectedLeadIdOverride] = React.useState<string>("")
+  const selectedLeadId = selectedLeadIdOverride || leads[0]?.id || ""
+  const setSelectedLeadId = setSelectedLeadIdOverride
 
   const currentLead = React.useMemo(() => {
     return leads.find((l) => l.id === selectedLeadId) || leads[0] || null

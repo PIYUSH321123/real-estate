@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0F2F2A" />
+  <rect x="48" y="48" width="704" height="404" rx="20" fill="#17473F" stroke="#2D6A5E" stroke-width="2" />
+  <path d="M400 135L475 182V355H325V182L400 135Z" stroke="#5EEAD4" stroke-width="4" stroke-linejoin="round" />
+  <path d="M325 225L270 258V355H325" stroke="#99C7BE" stroke-width="4" stroke-linejoin="round" />
+  <path d="M475 225L530 258V355H475" stroke="#99C7BE" stroke-width="4" stroke-linejoin="round" />
+  <path d="M400 135V355" stroke="#5EEAD4" stroke-width="3" />
+  <text x="400" y="405" text-anchor="middle" fill="#CFE3DE" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">
+    Property Image Preview
+  </text>
+</svg>

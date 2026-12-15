@@ -2,6 +2,7 @@ import db from "@/lib/db";
 import { IntegrationProvider } from "@/generated/prisma/index";
 import { hashPassword } from "@/lib/auth-server";
 import { generateSlugFromProjectName } from "@/services/company.service";
+import { getPlanConfigByName, paiseToInrNumber } from "@/config/plans";
 
 export interface CreateProjectInput {
   projectName: string;
@@ -153,18 +154,12 @@ export async function createProject(input: CreateProjectInput) {
   });
 
   if (!plan) {
+    const planConfig = getPlanConfigByName(subscriptionPlan);
     plan = await db.subscriptionPlan.create({
       data: {
         name: subscriptionPlan,
-        price:
-          subscriptionPlan === "Enterprise"
-            ? 150000
-            : subscriptionPlan === "Growth"
-            ? 75000
-            : subscriptionPlan === "Pro"
-            ? 30000
-            : 15000,
-        description: `${subscriptionPlan} Subscription Tier`,
+        price: planConfig ? paiseToInrNumber(planConfig.monthlyPricePaise) : 0,
+        description: planConfig?.description ?? `${subscriptionPlan} Subscription Tier`,
       },
     });
   }
@@ -258,7 +253,7 @@ export async function getAllProjectsWithDetails() {
 
     return projects.map((p) => {
       const integration = p.integrations?.[0];
-      const config = (integration?.config as any) || {};
+      const config = (integration?.config as Record<string, unknown> | null) || {};
 
       const statusMap: Record<string, "Active" | "Inactive" | "Pending" | "Suspended"> = {
         Active: "Active",
@@ -289,13 +284,13 @@ export async function getAllProjectsWithDetails() {
           ? p.company.subscriptionRenewalDate.toISOString().split("T")[0]
           : new Date().toISOString().split("T")[0],
         budget: typeof config.budget === "number" ? config.budget : 0,
-        lead_name: config.leadName || "Admin",
+        lead_name: typeof config.leadName === "string" ? config.leadName : "Admin",
         email: p.company.email || `info@${p.company.slug}.com`,
         created_at: p.createdAt.toISOString().split("T")[0],
       };
     });
   } catch (error) {
-    if ((error as any)?.code === "ECONNREFUSED" || !process.env.DATABASE_URL) {
+    if ((error as { code?: string })?.code === "ECONNREFUSED" || !process.env.DATABASE_URL) {
       console.info("Database offline: Projects directory is using fallback data.");
     } else {
       console.error("Error in getAllProjectsWithDetails:", (error as Error)?.message || error);

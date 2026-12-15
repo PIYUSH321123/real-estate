@@ -8,6 +8,7 @@ import { CreateProjectDialog } from "./create-project-dialog"
 import { getAdminSession } from "@/lib/auth-server"
 
 import { getAllProjectsWithDetails } from "@/services/project.service"
+import { SITE_CONFIG } from "@/config/site-config"
 
 export const dynamic = "force-dynamic"
 
@@ -62,7 +63,7 @@ export default async function ProjectsPage() {
                             </CardHeader>
                             <CardContent>
                                 <div className="text-2xl font-semibold tracking-tight">{totalProjects}</div>
-                                <p className="text-xs text-muted-foreground mt-1">Registered accounts on Sales Guru</p>
+                                <p className="text-xs text-muted-foreground mt-1">Registered accounts on {SITE_CONFIG.brandName}</p>
                             </CardContent>
                         </Card>
 

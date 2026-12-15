@@ -20,28 +20,28 @@ export function useCompany() {
     return React.useContext(CompanyContext)
 }
 
+function subscribePopState(callback: () => void) {
+    window.addEventListener("popstate", callback)
+    return () => window.removeEventListener("popstate", callback)
+}
+
 export function CompanyProvider({ children }: { children: React.ReactNode }) {
     const pathname = usePathname()
-    const [companySlug, setCompanySlug] = React.useState<string>(DEFAULT_COMPANY.slug)
+    const queryCompanySlug = React.useSyncExternalStore(
+        subscribePopState,
+        () => {
+            const params = new URLSearchParams(window.location.search)
+            return params.get("company") || params.get("c") || ""
+        },
+        () => ""
+    )
 
-    React.useEffect(() => {
-        // 1. Detect from query parameter in browser URL
-        const params = new URLSearchParams(window.location.search)
-        let companyParam = params.get("company") || params.get("c")
-
-        // 2. If not in query, check if the pathname has /c/[company]
-        if (!companyParam && pathname) {
-            const matches = pathname.match(/^\/c\/([^/]+)/)
-            if (matches && matches[1]) {
-                companyParam = matches[1]
-            }
-        }
-
-        // 3. Update company slug if detected and valid
-        if (companyParam) {
-            setCompanySlug(companyParam)
-        }
-    }, [pathname])
+    const companySlug = React.useMemo(() => {
+        if (queryCompanySlug) return queryCompanySlug
+        const matches = pathname?.match(/^\/c\/([^/]+)/)
+        if (matches?.[1]) return matches[1]
+        return DEFAULT_COMPANY.slug
+    }, [pathname, queryCompanySlug])
 
     const company = React.useMemo(() => {
         return getCompanyConfig(companySlug)
@@ -58,13 +58,8 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
         let targetHref = href
 
-        // Client-facing landing pages need to be routed under /home
+        // Client-facing legal pages live under /home; /login is canonical at root (/login)
         const clientFacingPages = [
-            "/sessions",
-            "/blogs",
-            "/onboarding",
-            "/login",
-            "/forgot-password",
             "/terms",
             "/privacy"
         ]

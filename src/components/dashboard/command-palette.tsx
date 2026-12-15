@@ -44,25 +44,28 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   const [query, setQuery] = React.useState("")
 
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen) setQuery("")
+      onOpenChange(nextOpen)
+    },
+    [onOpenChange]
+  )
+
   // Global Ctrl/Cmd + K listener
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault()
-        onOpenChange(!open)
+        handleOpenChange(!open)
       }
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [open, onOpenChange])
-
-  // Reset query on open
-  React.useEffect(() => {
-    if (open) setQuery("")
-  }, [open])
+  }, [open, handleOpenChange])
 
   const navigateTo = (url: string) => {
-    onOpenChange(false)
+    handleOpenChange(false)
     router.push(url)
   }
 

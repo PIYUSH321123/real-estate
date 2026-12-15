@@ -70,6 +70,12 @@ export function Footer() {
               <li>
                 <Link href={`/login`}>Agent CRM Portal →</Link>
               </li>
+              <li>
+                <Link href={`/home/privacy`}>Privacy Policy</Link>
+              </li>
+              <li>
+                <Link href={`/home/terms`}>Terms of Service</Link>
+              </li>
             </ul>
           </div>
 

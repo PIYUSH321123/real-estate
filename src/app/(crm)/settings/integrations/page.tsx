@@ -32,6 +32,8 @@ import {
     saveMockIntegrationAction
 } from "@/lib/actions/integrations"
 
+import { SITE_CONFIG } from "@/config/site-config"
+
 interface AdProvider {
     id: "meta" | "google" | "youtube"
     name: string
@@ -49,7 +51,7 @@ const AD_PROVIDERS: AdProvider[] = [
         name: "Meta Ads (Facebook & Instagram)",
         logoColor: "#1877F2",
         bgLight: "rgba(24, 119, 242, 0.08)",
-        description: "Sync Meta Lead Ads forms directly to Sales Guru pipelines. Automate WhatsApp outreach for new Instagram/Facebook leads.",
+        description: `Sync Meta Lead Ads forms directly to ${SITE_CONFIG.brandName} pipelines. Automate WhatsApp outreach for new Instagram/Facebook leads.`,
         scopes: ["ads_management", "leads_retrieval", "pages_manage_metadata", "pages_show_list", "pages_read_engagement"],
         features: ["Real-time Lead Form Syncing", "Instagram Direct Messaging Automation", "Web Conversion Pixel Tracking"],
         docUrl: "https://developers.facebook.com/docs/marketing-apis"
@@ -59,9 +61,9 @@ const AD_PROVIDERS: AdProvider[] = [
         name: "Google Ads",
         logoColor: "#EA4335",
         bgLight: "rgba(234, 67, 53, 0.08)",
-        description: "Track Google Search & Display ad conversions. Push offline patient conversions back to Google Ads for smarter bidding.",
+        description: "Track Google Search & Display ad conversions. Push offline buyer conversions back to Google Ads for smarter bidding.",
         scopes: ["google_ads_management", "conversions_upload", "analytics_readonly"],
-        features: ["Offline Patient Conversion Uploads", "Search Ads CPC & ROI Dashboard", "Smart Bidding Optimization Feed"],
+        features: ["Offline Buyer Conversion Uploads", "Search Ads CPC & ROI Dashboard", "Smart Bidding Optimization Feed"],
         docUrl: "https://developers.google.com/google-ads/api/docs/start"
     },
     {
@@ -116,7 +118,6 @@ export default function IntegrationsPage() {
     // Load active connections from database on mount
     React.useEffect(() => {
         let isMounted = true
-        setIsLoading(true)
         getIntegrationsAction(companySlug)
             .then((res) => {
                 if (isMounted) {
@@ -182,9 +183,9 @@ export default function IntegrationsPage() {
             setLinkingStep("select-account")
             // Prefill standard mock accounts depending on provider
             if (oauthProvider?.id === "google") {
-                setSelectedOauthAccount("YogaPlus Main Ads Account (CID: 481-923-1029)")
+                setSelectedOauthAccount(`${SITE_CONFIG.brandName} Ads Account (CID: 481-923-1029)`)
             } else {
-                setSelectedOauthAccount("Wayne Rehab Channel Ads (CH-ID: YT-9201384)")
+                setSelectedOauthAccount(`${SITE_CONFIG.brandName} Video Ads (CH-ID: YT-9201384)`)
             }
         }, 1200)
     }
@@ -236,7 +237,7 @@ export default function IntegrationsPage() {
             setLogs(prev => [
                 {
                     timestamp: "Just now",
-                    provider: id as any,
+                    provider: id as AdProvider["id"],
                     event: `Disconnected integration for ${id.toUpperCase()} Ads`,
                     status: "warning"
                 },
@@ -307,7 +308,7 @@ export default function IntegrationsPage() {
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight">Integrations & Linked Apps</h1>
                     <p className="text-sm text-slate-500 mt-1">
-                        Connect your advertising accounts to sync lead forms, track campaign spending, and map patient conversions.
+                        Connect your advertising accounts to sync lead forms, track campaign spending, and map buyer conversions.
                     </p>
                 </div>
                 <Button 
@@ -525,7 +526,7 @@ export default function IntegrationsPage() {
                             <Shield className="h-4 w-4 text-primary" /> API Security & Consent
                         </CardTitle>
                         <CardDescription className="text-xs text-slate-500 mt-1 leading-relaxed">
-                            Sales Guru uses secure OAuth2 protocols to access advertising data. We never store password credentials; token storage is encrypted and tokens can be revoked at any time.
+                            {SITE_CONFIG.brandName} uses secure OAuth2 protocols to access advertising data. We never store password credentials; token storage is encrypted and tokens can be revoked at any time.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="px-4 pb-4">
@@ -609,7 +610,7 @@ export default function IntegrationsPage() {
                                                             {scope}
                                                         </span>
                                                         <span className="text-[10px] text-slate-550 leading-normal block">
-                                                            Allows Sales Guru to query and manage {scope.replace("_", " ")} endpoints.
+                                                            Allows {SITE_CONFIG.brandName} to query and manage {scope.replace("_", " ")} endpoints.
                                                         </span>
                                                     </div>
                                                 </div>
@@ -617,7 +618,7 @@ export default function IntegrationsPage() {
                                         </div>
                                     </div>
                                     <div className="text-[10px] text-slate-500 leading-normal border-t border-slate-100 dark:border-slate-850 pt-3">
-                                        Clicking "Agree & Continue" redirects to the secure OAuth login callback. Sales Guru encrypts connection tokens in your clinic config database.
+                                        Clicking &ldquo;Agree &amp; Continue&rdquo; redirects to the secure OAuth login callback and encrypts connection tokens in your workspace database.
                                     </div>
                                 </>
                             )}

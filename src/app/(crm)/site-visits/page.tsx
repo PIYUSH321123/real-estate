@@ -70,11 +70,9 @@ export default function SiteVisitsPage() {
   const [selectedPropId, setSelectedPropId] = React.useState<string>(properties[0]?.id || "")
   const [visitDate, setVisitDate] = React.useState(() => new Date().toISOString().split("T")[0])
   const [visitTime, setVisitTime] = React.useState("11:00 AM")
-  const [visitAgent, setVisitAgent] = React.useState(activeAgent.name)
-
-  React.useEffect(() => {
-    setVisitAgent(activeAgent.name)
-  }, [activeAgent.name])
+  const [visitAgentOverride, setVisitAgentOverride] = React.useState<string | null>(null)
+  const visitAgent = visitAgentOverride ?? activeAgent.name
+  const setVisitAgent = setVisitAgentOverride
 
   // Post-Visit Feedback Modal State
   const [feedbackModalOpen, setFeedbackModalOpen] = React.useState(false)

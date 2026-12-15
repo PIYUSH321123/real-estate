@@ -4,8 +4,8 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_APP_URL ||
   ""
 
-export interface FetchOptions extends RequestInit {
-    body?: any
+export interface FetchOptions extends Omit<RequestInit, "body"> {
+    body?: BodyInit | Record<string, unknown> | null
 }
 
 export async function apiFetch(endpoint: string, options: FetchOptions = {}) {
@@ -15,13 +15,15 @@ export async function apiFetch(endpoint: string, options: FetchOptions = {}) {
         ...(options.headers || {})
     }
 
+    const serializedBody: BodyInit | null | undefined =
+        options.body && typeof options.body === "object" && !(options.body instanceof FormData) && !(options.body instanceof URLSearchParams) && !(options.body instanceof Blob)
+            ? JSON.stringify(options.body)
+            : (options.body as BodyInit | null | undefined)
+
     const fetchOptions: RequestInit = {
         ...options,
         headers,
-    }
-
-    if (options.body && typeof options.body === "object") {
-        fetchOptions.body = JSON.stringify(options.body)
+        body: serializedBody,
     }
 
     try {

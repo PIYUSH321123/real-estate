@@ -127,8 +127,8 @@ export function LeadChatter({
       setNoteContent("")
       setShowMentionMenu(false)
       onMessageSent()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to post note")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to post note")
     }
   }
 
@@ -164,8 +164,8 @@ export function LeadChatter({
 
       setMsgContent("")
       onMessageSent()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to send message")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to send message")
     }
   }
 
@@ -173,7 +173,7 @@ export function LeadChatter({
   const applyTemplate = (templateType: "brochure" | "visit" | "followup") => {
     if (templateType === "brochure") {
       setMsgContent(
-        `Hello ${lead.name}! Here is the verified brochure & floor plans for ${lead.locality} projects matching your ${lead.bhk} preference: ${process.env.NEXT_PUBLIC_APP_URL || ""}/properties/${lead.locality.toLowerCase()}-brochure. Let us know when you would like to schedule a walkthrough!`
+        `Hello ${lead.name}! Explore verified residences & floor plans in ${lead.locality} matching your ${lead.bhk} preference: ${process.env.NEXT_PUBLIC_APP_URL || ""}/properties. Let us know when you would like to schedule a walkthrough!`
       )
     } else if (templateType === "visit") {
       setMsgContent(

@@ -85,8 +85,8 @@ export function LostReasonModal({
       await onConfirmLost(selectedReason, label, feedback.trim())
       onOpenChange(false)
       setFeedback("")
-    } catch (err: any) {
-      toast.error(err.message || "Failed to mark deal as lost")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to mark deal as lost")
     } finally {
       setIsLoading(false)
     }

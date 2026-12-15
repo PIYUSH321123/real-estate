@@ -12,8 +12,6 @@ export interface Project {
   slug?: string;
 }
 
-export const mockProjects: Project[] = [];
-
 export function getProjectSlug(projectName: string, companyName: string): string {
   const companyAbbr = companyName.split(" ")[0].toLowerCase();
   const projectSlug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");

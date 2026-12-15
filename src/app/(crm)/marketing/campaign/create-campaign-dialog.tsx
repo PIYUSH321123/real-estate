@@ -87,11 +87,11 @@ export function CreateCampaignDialog({
                 const staffData = await staffRes.json()
                 const branchData = await branchRes.json()
 
-                if (staffData.success) {
-                    const mappedUsers: User[] = staffData.staff.map((s: any) => ({
+                if (staffData.success && Array.isArray(staffData.staff)) {
+                    const mappedUsers: User[] = (staffData.staff as Array<{ id: string; name: string; role: string }>).map((s) => ({
                         id: s.id,
                         name: s.name,
-                        role: s.role === "ADMIN" ? "Clinic Admin" : "Sales Agent / Therapist"
+                        role: s.role === "ADMIN" ? "Agency Admin" : "Real Estate Advisor"
                     }))
                     setUsers(mappedUsers)
                 } else {
@@ -245,8 +245,12 @@ export function CreateCampaignDialog({
                     objective: objective,
                     status: (status === "Active" ? "ACTIVE" : "PAUSED") as "ACTIVE" | "PAUSED",
                     special_ad_categories: specialAdCategories,
-                    buying_type: buyingType as any,
-                    bid_strategy: bidStrategy as any,
+                    buying_type: buyingType as "AUCTION" | "RESERVED",
+                    bid_strategy: bidStrategy as
+                        | "LOWEST_COST_WITHOUT_CAP"
+                        | "LOWEST_COST_WITH_BID_CAP"
+                        | "COST_CAP"
+                        | "LOWEST_COST_WITH_MIN_ROAS",
                     daily_budget: budgetType === "daily" ? parseFloat(budget) : undefined,
                     lifetime_budget: budgetType === "lifetime" ? parseFloat(budget) : undefined,
                     spend_cap: spendCap ? parseFloat(spendCap) : undefined,
@@ -273,12 +277,12 @@ export function CreateCampaignDialog({
             const newCampaign: Campaign = {
                 id: metaCampaignId,
                 campaign_name: campaignName.trim(),
-                source: source as any,
+                source: source as Campaign["source"],
                 budget: parseFloat(budget),
                 leads: 0,
                 converted: 0,
                 revenue: 0,
-                status: status as any,
+                status: status as Campaign["status"],
                 start_date: startDate,
                 end_date: endDate || null,
                 target_condition: targetCondition.trim() || undefined,

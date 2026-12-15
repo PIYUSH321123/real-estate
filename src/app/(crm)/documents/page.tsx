@@ -67,13 +67,10 @@ export default function DocumentVaultPage() {
   const [previewDoc, setPreviewDoc] = React.useState<DocumentItem | null>(null)
   const [newDocTitle, setNewDocTitle] = React.useState("")
   const [newDocTrack, setNewDocTrack] = React.useState("Legal & Registration")
-  const [newDocTargetDeal, setNewDocTargetDeal] = React.useState(selectedDealName)
+  const [newDocTargetDealOverride, setNewDocTargetDealOverride] = React.useState<string | null>(null)
+  const newDocTargetDeal = newDocTargetDealOverride ?? selectedDealName
+  const setNewDocTargetDeal = setNewDocTargetDealOverride
   const [dealSearchQuery, setDealSearchQuery] = React.useState("")
-
-  // Update target deal when selected deal changes
-  React.useEffect(() => {
-    setNewDocTargetDeal(selectedDealName)
-  }, [selectedDealName])
 
   // Get active deal names list from deals and existing documents
   const dealNamesList = React.useMemo(() => {
@@ -130,18 +127,17 @@ export default function DocumentVaultPage() {
   }
 
   const handleNudgeClient = async (doc: DocumentItem) => {
-    const uploadUrl = `${process.env.NEXT_PUBLIC_APP_URL || window.location.origin}/u/${doc.id}?deal=${encodeURIComponent(doc.dealName)}`
     const message = encodeURIComponent(
-      `Hello,\n\nTo expedite your property registration and bank disbursement for *${doc.dealName}*, please upload your *${doc.docTitle}* here:\n\n👉 ${uploadUrl}`
+      `Hello,\n\nTo expedite your property registration and bank disbursement for *${doc.dealName}*, please reply here on WhatsApp with a clear copy of your *${doc.docTitle}*.`
     )
 
     window.open(`https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer")
 
-    const ok = await store.updateDocumentStatus(doc.id, "Missing", `Nudge resent via WhatsApp on ${new Date().toLocaleDateString()}`)
+    const ok = await store.updateDocumentStatus(doc.id, "Missing", `WhatsApp reminder sent on ${new Date().toLocaleDateString()}`)
     if (!ok) return
 
     toast.success("WhatsApp Nudge Delivered", {
-      description: `Instant mobile upload link resent to buyer for "${doc.docTitle}".`,
+      description: `Document reminder opened in WhatsApp for "${doc.docTitle}".`,
     })
   }
 

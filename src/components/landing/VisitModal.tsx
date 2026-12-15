@@ -43,7 +43,18 @@ export function VisitModal({
   const [verifiedBuyer, setVerifiedBuyer] = React.useState<{ name: string; phone: string } | null>(
     null
   );
-  const [project, setProject] = React.useState(selectedPropertyId || (properties[0]?.id ?? ""));
+  const [projectOverride, setProjectOverride] = React.useState<{
+    propKey: string;
+    value: string;
+  } | null>(null);
+  const propKey = selectedPropertyId || "";
+  const project =
+    projectOverride && projectOverride.propKey === propKey
+      ? projectOverride.value
+      : selectedPropertyId || (properties[0]?.id ?? "");
+  const setProject = (value: string) => {
+    setProjectOverride({ propKey, value });
+  };
   const [day, setDay] = React.useState("This Saturday (11:30 AM)");
   const [cabPickupLocality, setCabPickupLocality] = React.useState(
     SITE_CONFIG.areas[0] ? `${SITE_CONFIG.areas[0].name} / Home Pickup` : ""
@@ -74,37 +85,36 @@ export function VisitModal({
     }
   }, []);
 
+  const handleClose = React.useCallback(() => {
+    setErrorMsg("");
+    setOkMsg("");
+    onClose();
+  }, [onClose]);
+
   React.useEffect(() => {
-    if (open) {
-      void loadAuthenticatedBuyer();
+    if (!open) return;
+    let active = true;
+    async function hydrateBuyer() {
+      await Promise.resolve();
+      if (active) {
+        await loadAuthenticatedBuyer();
+      }
     }
+    void hydrateBuyer();
+    return () => {
+      active = false;
+    };
   }, [open, loadAuthenticatedBuyer]);
-
-  React.useEffect(() => {
-    if (selectedPropertyId) {
-      setProject(selectedPropertyId);
-    } else if (properties.length > 0 && !project) {
-      setProject(properties[0].id);
-    }
-  }, [selectedPropertyId, properties, project]);
-
-  // Reset messages when opened
-  React.useEffect(() => {
-    if (open) {
-      setErrorMsg("");
-      setOkMsg("");
-    }
-  }, [open]);
 
   // Close on Escape key
   React.useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+  }, [open, handleClose]);
 
   if (!open) return null;
 

@@ -25,15 +25,11 @@ export default function AgentMiniWebsitePage() {
   const [slug, setSlug] = React.useState("")
   const [headline, setHeadline] = React.useState("")
   const [saving, setSaving] = React.useState(false)
-  const [appOrigin, setAppOrigin] = React.useState(
-    process.env.NEXT_PUBLIC_APP_URL || ""
+  const appOrigin = React.useSyncExternalStore(
+    () => () => {},
+    () => process.env.NEXT_PUBLIC_APP_URL || window.location.origin,
+    () => process.env.NEXT_PUBLIC_APP_URL || ""
   )
-
-  React.useEffect(() => {
-    if (typeof window !== "undefined" && !appOrigin) {
-      setAppOrigin(window.location.origin)
-    }
-  }, [appOrigin])
 
   React.useEffect(() => {
     let active = true

@@ -10,6 +10,9 @@
     "postinstall": "prisma generate",
     "seed": "tsx prisma/seed.ts",
     "seed:demo": "tsx prisma/seed-demo.ts",
+    "verify:lookups": "tsx scripts/verify-baseline-lookups.ts",
+    "verify:seed-cleanup": "tsx scripts/verify-seed-and-cleanup.ts",
+    "cleanup:demo": "tsx scripts/cleanup-demo-data.ts",
     "create-super-admin": "tsx --env-file=.env scripts/create-super-admin.ts"
   },
   "prisma": {
@@ -22,12 +25,6 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@fullcalendar/core": "^6.1.21",
-    "@fullcalendar/daygrid": "^6.1.21",
-    "@fullcalendar/interaction": "^6.1.21",
-    "@fullcalendar/list": "^6.1.21",
-    "@fullcalendar/react": "^6.1.21",
-    "@fullcalendar/timegrid": "^6.1.21",
     "@hookform/resolvers": "^5.4.0",
     "@prisma/adapter-pg": "7.8.0",
     "@prisma/client": "7.8.0",

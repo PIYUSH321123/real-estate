@@ -13,7 +13,7 @@ export async function POST() {
     });
 
     return NextResponse.json({ success: true, message: "Logged out successfully" });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in company logout:", error);
     return NextResponse.json(
       { error: "Internal Server Error" },

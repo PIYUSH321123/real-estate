@@ -83,16 +83,7 @@ export function CompanyLoginForm({
           name="password"
           render={({ field }) => (
             <FormItem>
-              <div className="flex items-center justify-between">
-                <FormLabel>Password</FormLabel>
-                <a
-                  href={`/${companySlug}/forgot-password`}
-                  className="text-xs font-medium hover:underline"
-                  style={{ color: primaryColor }}
-                >
-                  Forgot password?
-                </a>
-              </div>
+              <FormLabel>Password</FormLabel>
               <FormControl>
                 <Input
                   type="password"

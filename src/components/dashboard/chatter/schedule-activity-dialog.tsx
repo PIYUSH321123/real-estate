@@ -44,20 +44,21 @@ export function ScheduleActivityDialog({
   const [type, setType] = React.useState<CrmActivityType>("Call")
   const [summary, setSummary] = React.useState("")
   const [dueDate, setNextDueDate] = React.useState(
-    new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0]
+    () => new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0]
   )
   const [dueTime, setDueTime] = React.useState("11:00")
   const [assignedTo, setAssignedTo] = React.useState(currentAgentName)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
-  React.useEffect(() => {
-    if (open) {
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
       setAssignedTo(currentAgentName)
       if (!summary) {
         setSummary(type === "Call" ? "Follow-up phone discussion" : `Schedule ${type}`)
       }
     }
-  }, [open, currentAgentName, type, summary])
+    onOpenChange(nextOpen)
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -95,15 +96,15 @@ export function ScheduleActivityDialog({
       setSummary("")
       onOpenChange(false)
       onScheduled()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to schedule activity")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to schedule activity")
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[460px] bg-white border border-[#E3E7E4]">
         <form onSubmit={handleSubmit}>
           <DialogHeader>

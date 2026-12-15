@@ -55,30 +55,32 @@ export function CreateProjectDialog() {
     adminPassword: "",
   });
 
-  // Fetch companies whenever dialog opens
-  useEffect(() => {
-    if (open) {
-      setFetchingCompanies(true);
-      getCompaniesListAction()
-        .then((data) => {
-          setCompanies(data || []);
-          if (data && data.length > 0) {
-            setCompanyMode("existing");
-            setSelectedCompanyId(data[0].id);
-          } else {
-            setCompanyMode("new");
-            setSelectedCompanyId("");
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to fetch companies:", err);
-          setCompanyMode("new");
-        })
-        .finally(() => {
-          setFetchingCompanies(false);
-        });
+  const loadCompaniesForDialog = async () => {
+    setFetchingCompanies(true);
+    try {
+      const data = await getCompaniesListAction();
+      setCompanies(data || []);
+      if (data && data.length > 0) {
+        setCompanyMode("existing");
+        setSelectedCompanyId(data[0].id);
+      } else {
+        setCompanyMode("new");
+        setSelectedCompanyId("");
+      }
+    } catch (err) {
+      console.error("Failed to fetch companies:", err);
+      setCompanyMode("new");
+    } finally {
+      setFetchingCompanies(false);
     }
-  }, [open]);
+  };
+
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      void loadCompaniesForDialog();
+    }
+  };
 
   const selectedCompany = companies.find((c) => c.id === selectedCompanyId);
 
@@ -131,9 +133,9 @@ export function CreateProjectDialog() {
           toast.error(res.error);
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      toast.error(err?.message || "Failed to create project. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Failed to create project. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -152,7 +154,7 @@ export function CreateProjectDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogTrigger asChild>
         <Button className="gap-1.5 h-9">
           <Plus className="h-4 w-4" />
@@ -251,7 +253,7 @@ export function CreateProjectDialog() {
               <Label htmlFor="projectName">Project Name *</Label>
               <Input
                 id="projectName"
-                placeholder="e.g. Yoga Therapy Center"
+                placeholder="e.g. Skyline Residences"
                 value={formData.projectName}
                 onChange={(e) => setFormData({ ...formData, projectName: e.target.value })}
                 required
@@ -265,10 +267,10 @@ export function CreateProjectDialog() {
             {companyMode === "new" && (
               <>
                 <div className="grid gap-1.5">
-                  <Label htmlFor="companyName">Company / Clinic Name *</Label>
+                  <Label htmlFor="companyName">Agency / Company Name *</Label>
                   <Input
                     id="companyName"
-                    placeholder="e.g. Apex Wellness Ltd"
+                    placeholder="e.g. Apex Realty Group"
                     value={formData.companyName}
                     onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
                     required
@@ -317,7 +319,7 @@ export function CreateProjectDialog() {
                     <Label htmlFor="subscriptionPlan">Subscription Plan</Label>
                     <Select
                       value={formData.subscriptionPlan}
-                      onValueChange={(val: any) =>
+                      onValueChange={(val: "Basic" | "Pro" | "Growth" | "Enterprise") =>
                         setFormData({ ...formData, subscriptionPlan: val })
                       }
                     >

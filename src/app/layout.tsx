@@ -5,15 +5,36 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { CompanyProvider } from "@/components/marketing/CompanyContext";
+import { SITE_CONFIG } from "@/config/site-config";
 
 const inter = Inter({
     subsets: ["latin"],
     variable: "--font-sans",
 });
 
+function resolveMetadataBase(): URL | undefined {
+    const raw = SITE_CONFIG.appUrl || process.env.NEXT_PUBLIC_APP_URL;
+    if (!raw) return undefined;
+    try {
+        return new URL(raw);
+    } catch {
+        return undefined;
+    }
+}
+
 export const metadata: Metadata = {
-    title: "Sales Guru",
-    description: "Sales Guru Application",
+    metadataBase: resolveMetadataBase(),
+    title: {
+        default: SITE_CONFIG.brandName,
+        template: `%s | ${SITE_CONFIG.brandName}`,
+    },
+    description: SITE_CONFIG.tagline,
+    openGraph: {
+        type: "website",
+        siteName: SITE_CONFIG.brandName,
+        title: SITE_CONFIG.brandName,
+        description: SITE_CONFIG.tagline,
+    },
 };
 
 export default function RootLayout({

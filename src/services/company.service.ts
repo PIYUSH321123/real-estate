@@ -67,8 +67,20 @@ export async function getCompaniesList() {
   }
 }
 
+interface HttpError extends Error {
+  statusCode?: number;
+  errors?: Record<string, string[]>;
+}
+
+function createHttpError(message: string, statusCode = 400, errors?: Record<string, string[]>): HttpError {
+  const err: HttpError = new Error(message);
+  err.statusCode = statusCode;
+  if (errors) err.errors = errors;
+  return err;
+}
+
 /**
- * Creates a standard company/clinic record in the database.
+ * Creates a standard company/agency record in the database.
  */
 export async function createCompany(input: CreateCompanyInput) {
   const { name, slug, email, phone, subscriptionPlanId } = input;
@@ -76,9 +88,7 @@ export async function createCompany(input: CreateCompanyInput) {
   const normalizedSlug = generateSlugFromProjectName(slug || trimmedName);
 
   if (!trimmedName || !normalizedSlug) {
-    const error: any = new Error("Invalid company name or slug.");
-    error.statusCode = 400;
-    throw error;
+    throw createHttpError("Invalid company name or slug.", 400);
   }
 
   // Check unique company name
@@ -86,10 +96,9 @@ export async function createCompany(input: CreateCompanyInput) {
     where: { name: trimmedName },
   });
   if (existingByName) {
-    const error: any = new Error(`Company with name "${trimmedName}" already exists.`);
-    error.statusCode = 400;
-    error.errors = { name: ["Company name is already taken"] };
-    throw error;
+    throw createHttpError(`Company with name "${trimmedName}" already exists.`, 400, {
+      name: ["Company name is already taken"],
+    });
   }
 
   // Check unique company slug
@@ -97,10 +106,9 @@ export async function createCompany(input: CreateCompanyInput) {
     where: { slug: normalizedSlug },
   });
   if (existingBySlug) {
-    const error: any = new Error(`Company with slug "${normalizedSlug}" already exists.`);
-    error.statusCode = 400;
-    error.errors = { slug: ["Slug is already taken"] };
-    throw error;
+    throw createHttpError(`Company with slug "${normalizedSlug}" already exists.`, 400, {
+      slug: ["Slug is already taken"],
+    });
   }
 
   const company = await db.company.create({
@@ -126,9 +134,7 @@ export async function registerCompanyWithAdmin(input: RegisterCompanyWithAdminIn
   const normalizedAdminEmail = admin.email.toLowerCase().trim();
 
   if (!trimmedName || !normalizedSlug) {
-    const error: any = new Error("Invalid company name or slug.");
-    error.statusCode = 400;
-    throw error;
+    throw createHttpError("Invalid company name or slug.", 400);
   }
 
   // Check unique company name
@@ -136,9 +142,7 @@ export async function registerCompanyWithAdmin(input: RegisterCompanyWithAdminIn
     where: { name: trimmedName },
   });
   if (existingByName) {
-    const error: any = new Error(`Company with name "${trimmedName}" already exists.`);
-    error.statusCode = 400;
-    throw error;
+    throw createHttpError(`Company with name "${trimmedName}" already exists.`, 400);
   }
 
   // Check unique company slug
@@ -146,9 +150,7 @@ export async function registerCompanyWithAdmin(input: RegisterCompanyWithAdminIn
     where: { slug: normalizedSlug },
   });
   if (existingBySlug) {
-    const error: any = new Error(`Company with slug "${normalizedSlug}" already exists.`);
-    error.statusCode = 400;
-    throw error;
+    throw createHttpError(`Company with slug "${normalizedSlug}" already exists.`, 400);
   }
 
   // Check unique user email
@@ -156,9 +158,7 @@ export async function registerCompanyWithAdmin(input: RegisterCompanyWithAdminIn
     where: { email: normalizedAdminEmail },
   });
   if (existingUser) {
-    const error: any = new Error(`User with email "${admin.email}" already exists.`);
-    error.statusCode = 400;
-    throw error;
+    throw createHttpError(`User with email "${admin.email}" already exists.`, 400);
   }
 
   const hashedPassword = await hashPassword(admin.password);
@@ -247,7 +247,7 @@ export async function getCompanyBySlug(slug: string) {
   }
 
   // 2. Direct Company Slug lookup
-  let company = await db.company.findUnique({
+  const company = await db.company.findUnique({
     where: { slug: normalizedSlug },
     include: {
       subscriptionPlan: true,

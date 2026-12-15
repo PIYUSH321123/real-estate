@@ -172,8 +172,7 @@ export default function PropertiesPage() {
       })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        store.properties = store.properties.filter((p) => p.id !== newProp.id)
-        store.emit()
+        store.removeProperty(newProp.id)
         toast.error("Failed to save property", {
           description: payload.error || "Please verify property details.",
         })
@@ -188,8 +187,7 @@ export default function PropertiesPage() {
         description: `${newProp.title} (${newProp.locality}) is now available across your agency team.`,
       })
     } catch {
-      store.properties = store.properties.filter((p) => p.id !== newProp.id)
-      store.emit()
+      store.removeProperty(newProp.id)
       toast.error("Network error while adding property")
     }
   }
@@ -590,15 +588,17 @@ export default function PropertiesPage() {
             <div>
               {/* Photo Banner with Title Overlay */}
               <div className="relative h-56 w-full bg-[#E5E7EB] overflow-hidden">
-                {selectedProperty.imageUrl ? (
-                  <img
-                    src={selectedProperty.imageUrl}
-                    alt={selectedProperty.title}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-[#0F2F2A]" />
-                )}
+                <img
+                  src={selectedProperty.imageUrl || "/properties/placeholder.svg"}
+                  alt={selectedProperty.title}
+                  onError={(e) => {
+                    const target = e.currentTarget
+                    if (!target.src.endsWith("/properties/placeholder.svg")) {
+                      target.src = "/properties/placeholder.svg"
+                    }
+                  }}
+                  className="w-full h-full object-cover"
+                />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent flex flex-col justify-end p-5 text-white">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-md">
@@ -1193,7 +1193,7 @@ export default function PropertiesPage() {
                 </div>
                 <div className="space-y-1">
                   <Label className="font-bold text-[#14211C] text-[11px]">Facing</Label>
-                  <Select value={facing} onValueChange={(val: any) => setFacing(val)}>
+                  <Select value={facing} onValueChange={(val: "East" | "North" | "North-East" | "West" | "South") => setFacing(val)}>
                     <SelectTrigger className="h-8 text-xs bg-white">
                       <SelectValue />
                     </SelectTrigger>
@@ -1208,7 +1208,7 @@ export default function PropertiesPage() {
                 </div>
                 <div className="space-y-1">
                   <Label className="font-bold text-[#14211C] text-[11px]">Furnishing</Label>
-                  <Select value={furnishing} onValueChange={(val: any) => setFurnishing(val)}>
+                  <Select value={furnishing} onValueChange={(val: "Unfurnished" | "Semi-Furnished" | "Fully Furnished") => setFurnishing(val)}>
                     <SelectTrigger className="h-8 text-xs bg-white">
                       <SelectValue />
                     </SelectTrigger>

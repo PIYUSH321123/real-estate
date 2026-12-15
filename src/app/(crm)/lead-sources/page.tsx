@@ -136,7 +136,7 @@ export default function LeadSourcesPage() {
         spendMonthly: 0,
         cplRupees: 0,
         conversionRate: convPct,
-        webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || ""}/api/leads`,
+        webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || ""}/api/public/inquiry`,
         lastSync: chLeads.length > 0 ? "Synced" : "Awaiting leads",
       }
     }).concat(
@@ -154,7 +154,7 @@ export default function LeadSourcesPage() {
         spendMonthly: 0,
         cplRupees: 0,
         conversionRate: "0%",
-        webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || ""}/api/leads`,
+        webhookUrl: `${process.env.NEXT_PUBLIC_APP_URL || ""}/api/public/inquiry`,
         lastSync: nr.displayNumber || nr.number,
       }))
     )
@@ -300,23 +300,25 @@ export default function LeadSourcesPage() {
                     />
                   </div>
 
-                  {/* Webhook Preview */}
+                  {/* Supported Public Inquiry Endpoint */}
                   <div className="p-3 bg-[#F1F8F6] rounded-lg border border-[#CFE3DE] space-y-1">
                     <span className="text-[11px] font-bold text-[#0F766E] block">
-                      Dedicated Ingestion Webhook:
+                      Custom Inbound Webhooks (Coming Soon)
                     </span>
-                    <div className="font-mono text-[10px] text-[#5B6B65] break-all bg-white p-2 rounded border border-[#E3E7E4]">
-                      {process.env.NEXT_PUBLIC_APP_URL || ""}/api/leads/webhook?key=wh_new_{Date.now().toString().slice(-4)}
-                    </div>
+                    <p className="text-[11px] text-[#5B6B65]">
+                      Per-channel webhook keys are coming soon. Website enquiries currently use the tenant-verified public endpoint{" "}
+                      <code className="font-mono text-[10px]">/api/public/inquiry</code>.
+                    </p>
                   </div>
                 </div>
 
                 <DialogFooter>
                   <Button
-                    type="submit"
-                    className="w-full bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold text-xs py-2"
+                    type="button"
+                    disabled
+                    className="w-full bg-slate-200 text-slate-600 font-semibold text-xs py-2 cursor-not-allowed"
                   >
-                    Activate Webhook &amp; Save
+                    Custom Webhook Creation — Coming Soon
                   </Button>
                 </DialogFooter>
               </form>

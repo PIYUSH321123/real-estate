@@ -11,13 +11,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+const emptySubscribe = () => () => {}
+
 export function ModeToggle() {
   const { theme, setTheme } = useTheme()
-  const [mounted, setMounted] = React.useState(false)
-
-  React.useEffect(() => {
-    setMounted(true)
-  }, [])
+  const mounted = React.useSyncExternalStore(emptySubscribe, () => true, () => false)
 
   if (!mounted) {
     return (

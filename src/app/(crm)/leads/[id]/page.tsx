@@ -79,8 +79,8 @@ export default function LeadDetailPage() {
   const [fetchedLead, setFetchedLead] = React.useState<Lead | null>(null);
   const [isLoadingLead, setIsLoadingLead] = React.useState(Boolean(leadId));
   const [leadLoadError, setLeadLoadError] = React.useState<string | null>(null);
-  const [activities, setActivities] = React.useState<CrmActivity[]>([]);
-  const [chatterMessages, setChatterMessages] = React.useState<ChatterMessage[]>([]);
+  const [fetchedActivities, setFetchedActivities] = React.useState<CrmActivity[]>([]);
+  const [fetchedChatter, setFetchedChatter] = React.useState<ChatterMessage[]>([]);
   const [scheduleDialogOpen, setScheduleDialogOpen] = React.useState(false);
   const [lostModalOpen, setLostModalOpen] = React.useState(false);
 
@@ -106,10 +106,10 @@ export default function LeadDetailPage() {
             gharsetuStore.leads = [loaded, ...gharsetuStore.leads];
           }
           if (Array.isArray(payload.crmActivities)) {
-            setActivities(payload.crmActivities);
+            setFetchedActivities(payload.crmActivities);
           }
           if (Array.isArray(payload.chatter)) {
-            setChatterMessages(payload.chatter);
+            setFetchedChatter(payload.chatter);
           }
           setLeadLoadError(null);
         }
@@ -132,18 +132,21 @@ export default function LeadDetailPage() {
     return gharsetuStore.leads.find((l) => l.id === leadId) || fetchedLead || null;
   }, [leadId, storeTick, fetchedLead]);
 
-  // Fetch / Sync Activities & Chatter
-  const refreshChatterAndActivities = React.useCallback(() => {
-    if (!lead) return;
-    const acts = gharsetuStore.getCrmActivitiesForLead(lead.id);
-    const chats = gharsetuStore.getChatterForLead(lead.id);
-    if (acts.length > 0) setActivities([...acts]);
-    if (chats.length > 0) setChatterMessages([...chats]);
-  }, [lead?.id]);
+  const activities = React.useMemo(() => {
+    if (!lead) return fetchedActivities;
+    const storeActs = gharsetuStore.getCrmActivitiesForLead(lead.id);
+    return storeActs.length > 0 ? storeActs : fetchedActivities;
+  }, [lead, fetchedActivities, storeTick]);
 
-  React.useEffect(() => {
-    refreshChatterAndActivities();
-  }, [refreshChatterAndActivities, storeTick]);
+  const chatterMessages = React.useMemo(() => {
+    if (!lead) return fetchedChatter;
+    const storeChats = gharsetuStore.getChatterForLead(lead.id);
+    return storeChats.length > 0 ? storeChats : fetchedChatter;
+  }, [lead, fetchedChatter, storeTick]);
+
+  const refreshChatterAndActivities = React.useCallback(() => {
+    void gharsetuStore.syncFromServer(true);
+  }, []);
 
   // AI Next Action Trigger
   const [executedAction, setExecutedAction] = React.useState(false);
@@ -177,7 +180,7 @@ export default function LeadDetailPage() {
       lead.id,
       newStage,
       activeAgent.name,
-      activeAgent.role as any
+      activeAgent.userRole
     );
 
     if (res.success) {
@@ -203,7 +206,7 @@ export default function LeadDetailPage() {
       lead.id,
       "Lost",
       activeAgent.name,
-      activeAgent.role as any,
+      activeAgent.userRole,
       reasonLabel,
       feedback
     );

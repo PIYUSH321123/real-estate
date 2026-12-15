@@ -36,12 +36,13 @@ export function DuplicateWarningDialog({
   const [reason, setReason] = React.useState("");
   const [error, setError] = React.useState("");
 
-  React.useEffect(() => {
-    if (open) {
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
       setReason("");
       setError("");
     }
-  }, [open]);
+    onOpenChange(nextOpen);
+  };
 
   const handleForceCreate = () => {
     if (!reason.trim()) {
@@ -49,13 +50,13 @@ export function DuplicateWarningDialog({
       return;
     }
     onConfirmForceCreate(reason.trim());
-    onOpenChange(false);
+    handleDialogOpenChange(false);
   };
 
   if (!contact) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent className="sm:max-w-md bg-white border border-[#E3E7E4] rounded-2xl shadow-xl">
         <DialogHeader className="gap-2">
           <div className="flex items-center gap-2.5 text-[#D97706]">

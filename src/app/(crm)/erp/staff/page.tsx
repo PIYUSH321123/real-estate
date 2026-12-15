@@ -45,9 +45,15 @@ interface StaffMember {
     createdAt: string
 }
 
+interface BranchItem {
+    id: string
+    name: string
+    address: string | null
+}
+
 export default function StaffManagementPage() {
     const params = useParams()
-    const companySlug = params.company as string
+    const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || ""
 
     const [staff, setStaff] = useState<StaffMember[]>([])
     const [loading, setLoading] = useState(true)
@@ -55,7 +61,7 @@ export default function StaffManagementPage() {
     const [dialogOpen, setDialogOpen] = useState(false)
 
     // Branches state
-    const [branches, setBranches] = useState<any[]>([])
+    const [branches, setBranches] = useState<BranchItem[]>([])
     const [branchDialogOpen, setBranchDialogOpen] = useState(false)
     const [newBranchName, setNewBranchName] = useState("")
     const [newBranchAddress, setNewBranchAddress] = useState("")
@@ -71,13 +77,11 @@ export default function StaffManagementPage() {
 
     const loadBranches = async () => {
         try {
-            const res = await fetch(`/api/branches?companySlug=${companySlug}`)
+            const res = await fetch(`/api/branches`)
             const data = await res.json()
-            if (data.success) {
+            if (data.success && Array.isArray(data.branches)) {
                 setBranches(data.branches)
-                if (data.branches.length === 0 && process.env.NODE_ENV !== "production") {
-                    await seedDefaultBranches()
-                } else if (!branchId && data.branches[0]) {
+                if (!branchId && data.branches[0]) {
                     setBranchId(data.branches[0].id)
                 }
             }
@@ -86,43 +90,10 @@ export default function StaffManagementPage() {
         }
     }
 
-    const seedDefaultBranches = async () => {
-        const defaults = [
-            { name: "Mumbai - Andheri West", address: "Andheri Link Road, Mumbai" },
-            { name: "Mumbai - Bandra East", address: "BKC Road, Bandra East, Mumbai" },
-            { name: "Delhi - Connaught Place", address: "Inner Circle, Connaught Place, New Delhi" },
-            { name: "Bengaluru - Indiranagar", address: "100 Feet Road, Indiranagar, Bengaluru" }
-        ]
-        try {
-            for (const item of defaults) {
-                await fetch("/api/branches", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        companySlug,
-                        name: item.name,
-                        address: item.address
-                    })
-                })
-            }
-            // Reload branches
-            const res = await fetch(`/api/branches?companySlug=${companySlug}`)
-            const data = await res.json()
-            if (data.success) {
-                setBranches(data.branches)
-                if (data.branches[0]) {
-                    setBranchId(data.branches[0].id)
-                }
-            }
-        } catch (err) {
-            console.error("Failed to seed default branches", err)
-        }
-    }
-
     const loadStaff = async () => {
         try {
             setLoading(true)
-            const res = await fetch(`/api/staff?companySlug=${companySlug}`)
+            const res = await fetch(`/api/staff`)
             const data = await res.json()
             if (data.success) {
                 setStaff(data.staff)
@@ -138,11 +109,41 @@ export default function StaffManagementPage() {
     }
 
     useEffect(() => {
-        if (companySlug) {
-            loadStaff()
-            loadBranches()
+        let active = true
+        async function loadInitialData() {
+            try {
+                const [staffRes, branchRes] = await Promise.all([
+                    fetch(`/api/staff`),
+                    fetch(`/api/branches`),
+                ])
+                const [staffData, branchData] = await Promise.all([
+                    staffRes.json().catch(() => ({})),
+                    branchRes.json().catch(() => ({})),
+                ])
+                if (!active) return
+                if (staffData.success && Array.isArray(staffData.staff)) {
+                    setStaff(staffData.staff)
+                } else {
+                    toast.error(staffData.message || "Failed to load staff list.")
+                }
+                if (branchData.success && Array.isArray(branchData.branches)) {
+                    setBranches(branchData.branches)
+                    if (branchData.branches[0]) {
+                        setBranchId(branchData.branches[0].id)
+                    }
+                }
+            } catch (error) {
+                console.error("Error loading staff workspace:", error)
+                if (active) toast.error("Failed to load staff due to network error.")
+            } finally {
+                if (active) setLoading(false)
+            }
         }
-    }, [companySlug])
+        void loadInitialData()
+        return () => {
+            active = false
+        }
+    }, [])
 
     const handleAddStaffSubmit = (e: React.FormEvent) => {
         e.preventDefault()
@@ -239,7 +240,7 @@ export default function StaffManagementPage() {
     }
 
     // Column Definitions matching premium style
-    const columns: ColumnDef<StaffMember, any>[] = [
+    const columns: ColumnDef<StaffMember, unknown>[] = [
         {
             accessorKey: "name",
             header: "Name",

@@ -1,20 +1,19 @@
-interface MarketingProvider {
+export interface MarketingProvider {
+    connect(): Promise<unknown> | unknown;
 
-    connect(): any
+    disconnect(): Promise<unknown> | unknown;
 
-    disconnect(): any
+    createCampaign(): Promise<unknown> | unknown;
 
-    createCampaign(): any
+    updateCampaign(): Promise<unknown> | unknown;
 
-    updateCampaign(): any
+    pauseCampaign(): Promise<unknown> | unknown;
 
-    pauseCampaign(): any
+    deleteCampaign(): Promise<unknown> | unknown;
 
-    deleteCampaign(): any
+    getCampaign(): Promise<unknown> | unknown;
 
-    getCampaign(): any
+    getInsights(): Promise<unknown> | unknown;
 
-    getInsights(): any
-
-    uploadCreative(): any
+    uploadCreative(): Promise<unknown> | unknown;
 }

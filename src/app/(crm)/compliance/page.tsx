@@ -47,7 +47,7 @@ import {
 import { useCrmStore } from "@/hooks/use-crm-store";
 import { ComplianceLog, GateDecision, ComplianceChannel, CompliancePurpose } from "@/types/compliance";
 import { toE164 } from "@/lib/utils/phone-normalize";
-import { getIstDate } from "@/lib/services/compliance-gate";
+import { getIstDate, type GateEvaluationResult } from "@/lib/services/compliance-gate";
 import { toast } from "sonner";
 
 export default function ComplianceCenterPage() {
@@ -80,7 +80,7 @@ export default function ComplianceCenterPage() {
   const [simChannel, setSimChannel] = React.useState<ComplianceChannel>("call");
   const [simPurpose, setSimPurpose] = React.useState<CompliancePurpose>("service");
   const [simHour, setSimHour] = React.useState<number>(istNow.hours);
-  const [simResult, setSimResult] = React.useState<any>(null);
+  const [simResult, setSimResult] = React.useState<GateEvaluationResult | null>(null);
 
   // Manual Opt-Out Modal State
   const [optOutDialogOpen, setOptOutDialogOpen] = React.useState(false);
@@ -400,7 +400,7 @@ export default function ComplianceCenterPage() {
                 <span className="font-mono text-primary">4 Hours</span>
               </div>
               <p className="text-muted-foreground text-[11px]">
-                Immediate 4-hour mandatory cool-off after a contact marks "Not Interested" or ends a qualification call.
+                Immediate 4-hour mandatory cool-off after a contact marks &ldquo;Not Interested&rdquo; or ends a qualification call.
               </p>
             </div>
 
@@ -604,7 +604,7 @@ export default function ComplianceCenterPage() {
                 <label className="font-semibold text-foreground">Channel</label>
                 <Select
                   value={simChannel}
-                  onValueChange={(val: any) => setSimChannel(val)}
+                  onValueChange={(val: ComplianceChannel) => setSimChannel(val)}
                 >
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
@@ -621,7 +621,7 @@ export default function ComplianceCenterPage() {
                 <label className="font-semibold text-foreground">Purpose</label>
                 <Select
                   value={simPurpose}
-                  onValueChange={(val: any) => setSimPurpose(val)}
+                  onValueChange={(val: CompliancePurpose) => setSimPurpose(val)}
                 >
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
@@ -744,7 +744,7 @@ export default function ComplianceCenterPage() {
               <label className="font-semibold text-foreground">Channel Scope</label>
               <Select
                 value={optOutChannel}
-                onValueChange={(val: any) => setOptOutChannel(val)}
+                onValueChange={(val: "all" | ComplianceChannel) => setOptOutChannel(val)}
               >
                 <SelectTrigger className="h-8 text-xs">
                   <SelectValue />

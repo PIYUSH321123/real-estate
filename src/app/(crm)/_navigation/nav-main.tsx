@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState } from "react"
+import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { ChevronRight, type LucideIcon } from "lucide-react"
 
@@ -62,24 +63,6 @@ export function NavMain({
         return searchParams.toString() === ""
     }, [pathname, searchParams])
 
-    // Update collapsible states when route changes to expand the active category folder
-    useEffect(() => {
-        const nextOpen = { ...openItems }
-        let changed = false
-
-        items.forEach((item) => {
-            const hasActiveSub = item.items?.some((subItem) => isSubActive(subItem.url))
-            if (hasActiveSub && !openItems[item.title]) {
-                nextOpen[item.title] = true
-                changed = true
-            }
-        })
-
-        if (changed) {
-            setOpenItems(nextOpen)
-        }
-    }, [pathname, searchParams, items, isSubActive])
-
     return (
         <SidebarGroup>
             <SidebarGroupLabel>CRM</SidebarGroupLabel>
@@ -112,9 +95,9 @@ export function NavMain({
                                             return (
                                                 <SidebarMenuSubItem key={subItem.title}>
                                                     <SidebarMenuSubButton asChild isActive={active}>
-                                                        <a href={subItem.url}>
+                                                        <Link href={subItem.url}>
                                                             <span>{subItem.title}</span>
-                                                        </a>
+                                                        </Link>
                                                     </SidebarMenuSubButton>
                                                 </SidebarMenuSubItem>
                                             )

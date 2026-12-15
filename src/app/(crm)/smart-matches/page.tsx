@@ -416,7 +416,7 @@ export default function SmartMatchesPage() {
                 </div>
 
                 <div className="w-28">
-                  <Select value={sortBy} onValueChange={(val) => setSortBy(val as any)}>
+                  <Select value={sortBy} onValueChange={(val) => setSortBy(val as "score" | "heat" | "budget")}>
                     <SelectTrigger className="w-full h-8 text-[11px] font-semibold bg-[#F6F7F5] border border-[#E3E7E4] text-[#14211C] rounded-lg cursor-pointer">
                       <SelectValue placeholder="Sort By">
                         {sortBy === "score" ? "By Match %" : sortBy === "heat" ? "By Heat" : "By Budget"}

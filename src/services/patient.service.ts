@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/index";
 
 /**
  * Maps DB Patient record to Frontend format (explicitly omits password hash).
@@ -114,7 +115,7 @@ export async function getPatientsByCompanyId(companyId: string) {
 /**
  * Creates a new patient record strictly scoped to `companyId`.
  */
-export async function createPatientForCompany(companyId: string, body: Record<string, any>) {
+export async function createPatientForCompany(companyId: string, body: Record<string, unknown>) {
   const {
     name,
     dob,
@@ -189,29 +190,29 @@ export async function createPatientForCompany(companyId: string, body: Record<st
       id: customId,
       companyId,
       name: String(name),
-      dob: new Date(dob),
-      gender: gender || "Male",
-      bloodGroup: blood_group || null,
+      dob: new Date(String(dob)),
+      gender: typeof gender === "string" && gender ? gender : "Male",
+      bloodGroup: typeof blood_group === "string" && blood_group ? blood_group : null,
       mobile: String(mobile),
-      altMobile: alt_mobile || null,
-      email: email || null,
-      occupation: occupation || null,
-      address: address || null,
+      altMobile: alt_mobile ? String(alt_mobile) : null,
+      email: email ? String(email) : null,
+      occupation: occupation ? String(occupation) : null,
+      address: address ? String(address) : null,
       height: Number(height) || 0,
       weight: Number(weight) || 0,
-      bmi: bmi || null,
-      bp: bp || null,
-      condition: condition || null,
-      assignedTherapistId: assigned_therapist_id || null,
+      bmi: bmi ? String(bmi) : null,
+      bp: bp ? String(bp) : null,
+      condition: condition ? String(condition) : null,
+      assignedTherapistId: assigned_therapist_id ? String(assigned_therapist_id) : null,
       sessionsAttended: 0,
       sessionsTotal: Number.parseInt(String(sessions_total ?? "0"), 10) || 0,
       balance: Number(balance) || 0,
       status: "Active",
-      medicalHistory: (medical_history || {}) as any,
-      emergencyContact: (emergency_contact || {}) as any,
-      documents: (documents || []) as any,
-      timeline: (timeline || []) as any,
-      invoices: (invoices || []) as any,
+      medicalHistory: (medical_history ?? {}) as Prisma.InputJsonValue,
+      emergencyContact: (emergency_contact ?? {}) as Prisma.InputJsonValue,
+      documents: (documents ?? []) as Prisma.InputJsonValue,
+      timeline: (timeline ?? []) as Prisma.InputJsonValue,
+      invoices: (invoices ?? []) as Prisma.InputJsonValue,
     },
     select: PATIENT_SAFE_SELECT,
   });
@@ -225,7 +226,7 @@ export async function createPatientForCompany(companyId: string, body: Record<st
 export async function updatePatientForCompany(
   companyId: string,
   patientId: string,
-  updatedFields: Record<string, any>
+  updatedFields: Record<string, unknown>
 ) {
   if (!patientId || !companyId) {
     const error = new Error("patientId is required.") as Error & { statusCode?: number };
@@ -268,7 +269,7 @@ export async function updatePatientForCompany(
 
   const dataToUpdate: Record<string, unknown> = {};
   if (updatedFields.name !== undefined) dataToUpdate.name = updatedFields.name;
-  if (updatedFields.dob !== undefined) dataToUpdate.dob = new Date(updatedFields.dob);
+  if (updatedFields.dob !== undefined) dataToUpdate.dob = new Date(String(updatedFields.dob));
   if (updatedFields.gender !== undefined) dataToUpdate.gender = updatedFields.gender;
   if (updatedFields.blood_group !== undefined) dataToUpdate.bloodGroup = updatedFields.blood_group;
   if (updatedFields.mobile !== undefined) dataToUpdate.mobile = updatedFields.mobile;

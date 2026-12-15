@@ -95,7 +95,9 @@ export default function LeadsPipelinePage() {
 
   // Selection for Bulk Actions (W4)
   const [selectedLeadIds, setSelectedLeadIds] = React.useState<string[]>([]);
-  const [bulkAgentTarget, setBulkAgentTarget] = React.useState(activeAgent.name);
+  const [bulkAgentTargetOverride, setBulkAgentTargetOverride] = React.useState<string | null>(null);
+  const bulkAgentTarget = bulkAgentTargetOverride ?? activeAgent.name;
+  const setBulkAgentTarget = setBulkAgentTargetOverride;
 
   // Detail Drawer & Lost Reason States
   const [selectedLeadForPanel, setSelectedLeadForPanel] = React.useState<Lead | null>(null);
@@ -125,14 +127,11 @@ export default function LeadsPipelinePage() {
   const [leadPurpose, setLeadPurpose] = React.useState<"end_use" | "investment">("end_use");
   const [leadLoanNeeded, setLeadLoanNeeded] = React.useState(true);
   const [leadSource, setLeadSource] = React.useState<LeadSource>("Facebook Ad");
-  const [leadAgent, setLeadAgent] = React.useState(activeAgent.name);
+  const [leadAgentOverride, setLeadAgentOverride] = React.useState<string | null>(null);
+  const leadAgent = leadAgentOverride ?? activeAgent.name;
+  const setLeadAgent = setLeadAgentOverride;
   const [leadNotes, setLeadNotes] = React.useState("");
   const [fuzzySuggestions, setFuzzySuggestions] = React.useState<Contact[]>([]);
-
-  React.useEffect(() => {
-    setLeadAgent(activeAgent.name);
-    setBulkAgentTarget(activeAgent.name);
-  }, [activeAgent.name]);
 
   // Role Scoping: Agent View vs Owner / Manager View
   const scopedLeads = React.useMemo(() => {
@@ -232,7 +231,7 @@ export default function LeadsPipelinePage() {
       return;
     }
 
-    const res = await store.moveLeadStage(leadId, nextStage, activeAgent.name, activeAgent.role as any);
+    const res = await store.moveLeadStage(leadId, nextStage, activeAgent.name, activeAgent.userRole);
     if (res.success) {
       toast.success(`Stage Advanced to ${nextStage}`, {
         description: `${currentLead.name} progressed to ${nextStage}.`,
@@ -254,7 +253,7 @@ export default function LeadsPipelinePage() {
       leadPendingLost.id,
       "Lost",
       activeAgent.name,
-      activeAgent.role as any,
+      activeAgent.userRole,
       reasonLabel,
       feedback
     );
@@ -1078,7 +1077,7 @@ export default function LeadsPipelinePage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="font-bold text-[#14211C]">Timeline</Label>
-                  <Select value={leadTimeline} onValueChange={(val: any) => setLeadTimeline(val)}>
+                  <Select value={leadTimeline} onValueChange={(val: "immediate" | "3_months" | "6_months") => setLeadTimeline(val)}>
                     <SelectTrigger className="h-8 text-xs bg-[#F6F7F5]">
                       <SelectValue />
                     </SelectTrigger>
@@ -1092,7 +1091,7 @@ export default function LeadsPipelinePage() {
 
                 <div className="space-y-1">
                   <Label className="font-bold text-[#14211C]">Purpose</Label>
-                  <Select value={leadPurpose} onValueChange={(val: any) => setLeadPurpose(val)}>
+                  <Select value={leadPurpose} onValueChange={(val: "end_use" | "investment") => setLeadPurpose(val)}>
                     <SelectTrigger className="h-8 text-xs bg-[#F6F7F5]">
                       <SelectValue />
                     </SelectTrigger>
@@ -1107,7 +1106,7 @@ export default function LeadsPipelinePage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="font-bold text-[#14211C]">Source</Label>
-                  <Select value={leadSource} onValueChange={(val: any) => setLeadSource(val)}>
+                  <Select value={leadSource} onValueChange={(val: LeadSource) => setLeadSource(val)}>
                     <SelectTrigger className="h-8 text-xs bg-[#F6F7F5]">
                       <SelectValue />
                     </SelectTrigger>

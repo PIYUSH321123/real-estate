@@ -1392,6 +1392,11 @@ class CrmStore {
     return newProp;
   }
 
+  removeProperty(id: string) {
+    this.properties = this.properties.filter((p) => p && p.id !== id);
+    this.emit();
+  }
+
   updatePropertySlug(idOrSlug: string, requestedSlug: string): Property | null {
     const cleanRequested = normalizeEditableSlug(requestedSlug);
     if (!cleanRequested) return null;

@@ -68,7 +68,7 @@ export function ActivityList({
   const [nextType, setNextType] = React.useState<CrmActivityType>("Call")
   const [nextSummary, setNextSummary] = React.useState("")
   const [nextDueDate, setNextDueDate] = React.useState(
-    new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0]
+    () => new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0]
   )
 
   // Toggle for completed activities
@@ -139,9 +139,8 @@ export function ActivityList({
         ? "Follow-up site visit walkthrough"
         : "Post-visit feedback and payment discussion"
     )
-    setNextDueDate(
-      new Date(Date.now() + 24 * 3600 * 1000).toISOString().split("T")[0]
-    )
+    const tomorrowIso = new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split("T")[0]
+    setNextDueDate(tomorrowIso)
     setMarkDoneOpen(true)
   }
 
@@ -191,8 +190,8 @@ export function ActivityList({
 
       setMarkDoneOpen(false)
       onActivityChanged()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to mark done")
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to mark done")
     } finally {
       setIsSubmitting(false)
     }

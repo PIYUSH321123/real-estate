@@ -49,7 +49,8 @@ export default function ReferralsPage() {
   const { referrals: storeReferrals, store } = useCrmStore()
   const activeAgent = useActiveAgent()
 
-  const [referrals, setReferrals] = React.useState<Referral[]>(storeReferrals)
+  const [fetchedReferrals, setFetchedReferrals] = React.useState<Referral[]>(storeReferrals)
+  const referrals = storeReferrals.length > 0 ? storeReferrals : fetchedReferrals
   const [isLoading, setIsLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = React.useState(false)
@@ -70,7 +71,7 @@ export default function ReferralsPage() {
         if (!res.ok) throw new Error(data.error || "Failed to load referrals")
         if (active && Array.isArray(data.referrals)) {
           store.referrals = data.referrals
-          setReferrals(data.referrals)
+          setFetchedReferrals(data.referrals)
           setLoadError(null)
         }
       })
@@ -86,10 +87,6 @@ export default function ReferralsPage() {
       active = false
     }
   }, [store])
-
-  React.useEffect(() => {
-    setReferrals(storeReferrals)
-  }, [storeReferrals])
 
   // Statistics computed from DB records
   const totalReferredLeads = referrals.reduce((sum, r) => sum + r.leadsSent, 0)
@@ -136,16 +133,8 @@ export default function ReferralsPage() {
   }
 
   const handleSendInvite = (refItem: Referral) => {
-    const cleanPhone = mobile.replace(/\D/g, "")
-    const refLink = `${process.env.NEXT_PUBLIC_APP_URL || ""}/r/${encodeURIComponent(refItem.referrerName.toLowerCase().replace(/[^a-z0-9]/g, "-"))}`
-    const message = encodeURIComponent(
-      `Hello ${refItem.referrerName}!\n\nHere is your personal referral link:\n\n👉 ${refLink}`
-    )
-
-    window.open(cleanPhone ? `https://wa.me/91${cleanPhone.slice(-10)}?text=${message}` : `https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer")
-
-    toast.success("Referral Invite Dispatched", {
-      description: `Dispatched personalized WhatsApp sharing link to ${refItem.referrerName}.`,
+    toast.info("Referral Links Coming Soon", {
+      description: `Dedicated trackable invite links for ${refItem.referrerName} are not enabled yet.`,
     })
   }
 
@@ -387,16 +376,17 @@ export default function ReferralsPage() {
                             </Button>
                           )}
 
-                          {/* WhatsApp Invite link */}
+                          {/* Trackable referral links — disabled until public attribution route is enabled */}
                           <Button
                             variant="ghost"
                             size="sm"
+                            disabled
                             onClick={() => handleSendInvite(r)}
-                            className="text-[#0F766E] hover:bg-[#E3F2EF] text-xs h-7 px-2"
-                            title="Share Link via WhatsApp"
+                            className="text-[#5B6B65] text-xs h-7 px-2 cursor-not-allowed"
+                            title="Coming soon: personalized referral links"
                           >
                             <Send className="size-3 mr-1" />
-                            <span>Share</span>
+                            <span>Coming soon</span>
                           </Button>
                         </div>
                       </td>
@@ -432,9 +422,9 @@ export default function ReferralsPage() {
               </div>
 
               <div className="p-3 bg-[#F6F7F5] border border-[#E3E7E4] rounded-lg">
-                <div className="font-bold text-[#14211C] mb-1">Personal QR &amp; Trackable Link</div>
+                <div className="font-bold text-[#14211C] mb-1">Personal Referral Attribution (Coming Soon)</div>
                 <p className="text-[#5B6B65] leading-relaxed">
-                  Each partner receives a personalized link (`/r/...`). Any leads visiting via their link are permanently tagged to their profile.
+                  Trackable partner referral URLs are coming soon. Add referred buyers directly here to track attribution and UPI payouts.
                 </p>
               </div>
 

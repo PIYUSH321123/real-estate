@@ -534,15 +534,15 @@ export default function SettingsPage() {
               <div className="p-2.5 bg-white rounded border border-[#CCD4CE] text-[#334155] text-[11px] leading-relaxed font-sans">
                 {defaultLanguage === "mr" ? (
                   <>
-                    "नमस्कार <strong>{"{{client_name}}"}</strong> जी, आपण विचारणा केलेल्या <strong>{"{{property_title}}"}</strong> चे अधिकृत MahaRERA माहितीपत्रक पाठवत आहोत. MahaRERA नोंदणी: <strong>{"{{rera_id}}"}</strong>. आज साइट व्हिजिट करायची आहे का?"
+                    &ldquo;नमस्कार <strong>{"{{client_name}}"}</strong> जी, आपण विचारणा केलेल्या <strong>{"{{property_title}}"}</strong> चे अधिकृत MahaRERA माहितीपत्रक पाठवत आहोत. MahaRERA नोंदणी: <strong>{"{{rera_id}}"}</strong>. आज साइट व्हिजिट करायची आहे का?&rdquo;
                   </>
                 ) : defaultLanguage === "hi" ? (
                   <>
-                    "नमस्ते <strong>{"{{client_name}}"}</strong> जी, <strong>{"{{property_title}}"}</strong> का आधिकारिक MahaRERA ब्रोशर संलग्न है। MahaRERA Reg: <strong>{"{{rera_id}}"}</strong>। क्या हम साइट विजिट शेड्यूल करें?"
+                    &ldquo;नमस्ते <strong>{"{{client_name}}"}</strong> जी, <strong>{"{{property_title}}"}</strong> का आधिकारिक MahaRERA ब्रोशर संलग्न है। MahaRERA Reg: <strong>{"{{rera_id}}"}</strong>। क्या हम साइट विजिट शेड्यूल करें?&rdquo;
                   </>
                 ) : (
                   <>
-                    "Hello <strong>{"{{client_name}}"}</strong>, thank you for reaching out. Here is the verified e-brochure for <strong>{"{{property_title}}"}</strong>. RERA Reg: <strong>{"{{rera_id}}"}</strong>. Would you like to schedule an accompanied site visit?"
+                    &ldquo;Hello <strong>{"{{client_name}}"}</strong>, thank you for reaching out. Here is the verified e-brochure for <strong>{"{{property_title}}"}</strong>. RERA Reg: <strong>{"{{rera_id}}"}</strong>. Would you like to schedule an accompanied site visit?&rdquo;
                   </>
                 )}
               </div>

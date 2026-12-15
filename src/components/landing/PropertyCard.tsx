@@ -27,9 +27,15 @@ export function PropertyCard({
       ? "uc"
       : "av";
 
-  const slug = property.slug || property.id;
-  const rawSrc = property.imageUrl || `/properties/${slug}-1.jpg`;
-  const imgSrc = rawSrc.includes("?") ? rawSrc : `${rawSrc}?v=2`;
+  const FALLBACK_IMG = "/properties/placeholder.svg";
+  const rawSrc = property.imageUrl?.trim() || FALLBACK_IMG;
+  const initialSrc = rawSrc.startsWith("/properties/placeholder")
+    ? rawSrc
+    : rawSrc.includes("?")
+      ? rawSrc
+      : `${rawSrc}?v=2`;
+  const [failedSrc, setFailedSrc] = React.useState<string | null>(null);
+  const imgSrc = failedSrc === initialSrc ? FALLBACK_IMG : initialSrc;
 
   return (
     <article className="gh-card">
@@ -39,6 +45,11 @@ export function PropertyCard({
           alt={`Exterior view of ${property.title} in ${property.locality}, ${property.city}`}
           loading="lazy"
           decoding="async"
+          onError={() => {
+            if (imgSrc !== FALLBACK_IMG) {
+              setFailedSrc(initialSrc);
+            }
+          }}
           className="w-full h-full object-cover block gh-card-img"
         />
 

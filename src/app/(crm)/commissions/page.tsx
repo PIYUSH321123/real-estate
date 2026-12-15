@@ -74,11 +74,9 @@ export default function CommissionsPage() {
   const [dealValueNum, setDealValueNum] = React.useState(0)
   const [commissionRate, setCommissionRate] = React.useState("2.0")
   const [agentSplitPercent, setAgentSplitPercent] = React.useState(50)
-  const [agentName, setAgentName] = React.useState(activeAgent.name)
-
-  React.useEffect(() => {
-    setAgentName(activeAgent.name)
-  }, [activeAgent.name])
+  const [agentNameOverride, setAgentNameOverride] = React.useState<string | null>(null)
+  const agentName = agentNameOverride ?? activeAgent.name
+  const setAgentName = setAgentNameOverride
 
   // Auto-fill property details when property selected
   const handlePropertyChange = (propId: string) => {

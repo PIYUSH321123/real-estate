@@ -47,10 +47,6 @@ const PROTECTED_CRM_PREFIXES = [
   "/mobile-agent",
   "/erp",
   "/activity-management",
-  "/appointments",
-  "/billing",
-  "/lead-management",
-  "/patient-management",
 ];
 
 const PUBLIC_API_EXACT_PATHS = new Set([

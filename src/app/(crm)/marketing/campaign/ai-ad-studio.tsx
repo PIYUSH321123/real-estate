@@ -87,9 +87,26 @@ interface AiAdStudioProps {
     onCampaignCreated: (newCampaign: Campaign) => void
 }
 
+let studioMsgSeq = 1
+function nextStudioMsgId() {
+    studioMsgSeq += 1
+    return `msg-${studioMsgSeq}`
+}
+
 export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
-    const [isMobile, setIsMobile] = useState(false)
-    const [isMounted, setIsMounted] = useState(false)
+    const isMounted = React.useSyncExternalStore(
+        () => () => {},
+        () => true,
+        () => false
+    )
+    const isMobile = React.useSyncExternalStore(
+        (cb) => {
+            window.addEventListener("resize", cb)
+            return () => window.removeEventListener("resize", cb)
+        },
+        () => window.innerWidth < 1024,
+        () => false
+    )
     const [activeMobileTab, setActiveMobileTab] = useState<"chat" | "edit" | "preview">("chat")
 
     // Form State
@@ -99,7 +116,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
         headline: "Say Goodbye to Back Pain for Good",
         primaryText: "Struggling with chronic back or neck pain? Our expert physiotherapists at Mumbai - Andheri West are here to help you recover. Book your personalized assessment today and take your first step toward pain-free movement.",
         cta: "Book Appointment",
-        imageUrl: "/physio-ad-1.png",
+        imageUrl: "/properties/skyline-1.jpg",
         destinationUrl: "https://elitephysio.in/back-pain-recovery",
         budget: "35000",
         targetCondition: "Back pain, Spine alignment"
@@ -121,17 +138,6 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
 
     const chatEndRef = useRef<HTMLDivElement>(null)
 
-    // Handle screen resizing to switch to mobile layout if needed
-    useEffect(() => {
-        setIsMounted(true)
-        const handleResize = () => {
-            setIsMobile(window.innerWidth < 1024)
-        }
-        handleResize()
-        window.addEventListener("resize", handleResize)
-        return () => window.removeEventListener("resize", handleResize)
-    }, [])
-
     // Scroll chat to bottom
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -148,8 +154,9 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
     const handleSendPrompt = (promptText: string) => {
         if (!promptText.trim()) return
 
+        const userMsgId = nextStudioMsgId()
         const userMessage: Message = {
-            id: `msg-${Date.now()}`,
+            id: userMsgId,
             role: "user",
             content: promptText,
             timestamp: new Date()
@@ -172,7 +179,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     headline: "Relieve Knee Pain Without Surgery",
                     primaryText: "Stuck with stiff, aching knees? Our advanced physiotherapy treatments help restore joint mobility, rebuild strength, and get you back to active living. Schedule your diagnostic session today at Mumbai branch.",
                     cta: "Book Appointment",
-                    imageUrl: "/physio-ad-1.png",
+                    imageUrl: "/properties/skyline-1.jpg",
                     targetCondition: "Knee pain, Arthritis",
                     destinationUrl: "https://elitephysio.in/knee-rehab-special"
                 }
@@ -184,7 +191,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     headline: "Professional Posture Correction Clinic",
                     primaryText: "Experiencing neck strain or slouching? Get a comprehensive posture analysis and personalized alignment plan from our top-rated therapists. Open in Indiranagar & Bandra.",
                     cta: "Learn More",
-                    imageUrl: "/physio-ad-2.png",
+                    imageUrl: "/properties/orchid-1.jpg",
                     targetCondition: "Posture correction, Kyphosis",
                     destinationUrl: "https://elitephysio.in/posture-rehab"
                 }
@@ -196,7 +203,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     headline: "Stay Active & Pain-Free at 50+",
                     primaryText: "Age is just a number! Our specialized, gentle physiotherapy programs help seniors maintain balance, joint health, and daily independence. Try a trial session today at Bandra East.",
                     cta: "Sign Up",
-                    imageUrl: "/physio-ad-2.png",
+                    imageUrl: "/properties/orchid-1.jpg",
                     targetCondition: "Core strength, Balance training",
                     destinationUrl: "https://elitephysio.in/active-aging"
                 }
@@ -208,7 +215,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     headline: "Expert Physiotherapy & Pain Recovery",
                     primaryText: `Recover faster from injuries and chronic pain. Our experienced clinic team designs custom therapy programs to get you back to 100%. Contact us to book your consultation today.`,
                     cta: "Book Appointment",
-                    imageUrl: "/physio-ad-1.png",
+                    imageUrl: "/properties/skyline-1.jpg",
                     targetCondition: "General physio, Pain recovery"
                 }
                 responseContent = `I have drafted a custom campaign for you based on: "${promptText}". I have updated the ad form fields. You can refine the text directly in the editor or ask me to write a different hook!`
@@ -238,7 +245,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
         setIsGeneratingImage(true)
         setTimeout(() => {
             // Swap between the two generated images
-            const newImage = adForm.imageUrl === "/physio-ad-1.png" ? "/physio-ad-2.png" : "/physio-ad-1.png"
+            const newImage = adForm.imageUrl === "/properties/skyline-1.jpg" ? "/properties/orchid-1.jpg" : "/properties/skyline-1.jpg"
             handleInputChange("imageUrl", newImage)
             setIsGeneratingImage(false)
             toast.success("AI generated a new high-quality ad image!")
@@ -564,7 +571,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     </Label>
                     <Select
                         value={adForm.platform}
-                        onValueChange={(val: any) => handleInputChange("platform", val)}
+                        onValueChange={(val: AdFormState["platform"]) => handleInputChange("platform", val)}
                     >
                         <SelectTrigger id="editor-platform" className="h-9 w-full flex">
                             <SelectValue placeholder="Select Platform" />

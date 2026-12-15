@@ -143,12 +143,14 @@ export default function ActivityManagementPage() {
   const visitsCount = (activities || []).filter((a) => a.type === "site_visit").length
   const stageChangesCount = (activities || []).filter((a) => a.type === "stage_change").length
 
+  const [nowMs] = React.useState(() => Date.now())
+
   // Quick format helper
   const formatTime = (isoString?: string) => {
     if (!isoString) return "Just now"
     try {
       const d = new Date(isoString)
-      const diffMs = Date.now() - d.getTime()
+      const diffMs = nowMs - d.getTime()
       const diffMins = Math.floor(diffMs / (1000 * 60))
       const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
       const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))

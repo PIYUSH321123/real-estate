@@ -36,7 +36,18 @@ export function VisitForm({
   const [verifiedBuyer, setVerifiedBuyer] = React.useState<{ name: string; phone: string } | null>(
     null
   );
-  const [project, setProject] = React.useState(selectedPropertyId || (properties[0]?.id ?? ""));
+  const [projectOverride, setProjectOverride] = React.useState<{
+    propKey: string;
+    value: string;
+  } | null>(null);
+  const propKey = selectedPropertyId || "";
+  const project =
+    projectOverride && projectOverride.propKey === propKey
+      ? projectOverride.value
+      : selectedPropertyId || (properties[0]?.id ?? "");
+  const setProject = (value: string) => {
+    setProjectOverride({ propKey, value });
+  };
   const [day, setDay] = React.useState("This Saturday");
   const [cabPickupLocality, setCabPickupLocality] = React.useState(
     SITE_CONFIG.areas[0] ? `${SITE_CONFIG.areas[0].name} / Home Pickup` : "Custom Doorstep Location"
@@ -68,14 +79,18 @@ export function VisitForm({
   }, []);
 
   React.useEffect(() => {
-    void loadAuthenticatedBuyer();
-  }, [loadAuthenticatedBuyer]);
-
-  React.useEffect(() => {
-    if (selectedPropertyId) {
-      setProject(selectedPropertyId);
+    let active = true;
+    async function hydrateBuyer() {
+      await Promise.resolve();
+      if (active) {
+        await loadAuthenticatedBuyer();
+      }
     }
-  }, [selectedPropertyId]);
+    void hydrateBuyer();
+    return () => {
+      active = false;
+    };
+  }, [loadAuthenticatedBuyer]);
 
   const validatePhone = (val: string): string | null => {
     const p = val.replace(/\D/g, "");

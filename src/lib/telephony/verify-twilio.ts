@@ -14,7 +14,7 @@ export interface TwilioRequestVerification {
 export async function readTwilioRequest(
   req: NextRequest
 ): Promise<TwilioRequestVerification> {
-  let params: Record<string, string> = {};
+  const params: Record<string, string> = {};
 
   if (req.method === "POST") {
     const formData = await req.formData().catch(() => null);

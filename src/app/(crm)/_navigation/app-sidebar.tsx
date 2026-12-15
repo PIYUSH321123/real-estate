@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import {
     BadgePercent,
     BarChart3,
@@ -206,20 +207,22 @@ export function AppSidebar({
 
     // Reactive store subscription and unified metrics calculation
     const { leads, siteVisits, followUps, deals, properties, currentUser } = useCrmStore()
-    const [mounted, setMounted] = React.useState(false)
+    const mounted = React.useSyncExternalStore(
+        () => () => {},
+        () => true,
+        () => false
+    )
 
     // Persisted expanded group states
-    const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>({})
-
-    React.useEffect(() => {
-        setMounted(true)
+    const [collapsedGroups, setCollapsedGroups] = React.useState<Record<string, boolean>>(() => {
+        if (typeof window === "undefined") return {}
         try {
             const stored = localStorage.getItem("gharsetu_sidebar_collapsed_groups")
-            if (stored) setCollapsedGroups(JSON.parse(stored))
+            return stored ? JSON.parse(stored) : {}
         } catch {
-            // fallback
+            return {}
         }
-    }, [])
+    })
 
     const activeAgent = useActiveAgent()
 
@@ -265,8 +268,8 @@ export function AppSidebar({
                 {/* Header */}
                 <SidebarHeader className="border-b border-[#17564D]/50 pb-3 pt-3 bg-[#0F2F2A]">
                     <div className="flex items-center justify-between px-2">
-                        <a
-                            href={`/dashboard`}
+                        <Link
+                            href="/dashboard"
                             className="flex items-center gap-2.5 w-full group-data-[collapsible=icon]:justify-center"
                         >
                             <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-[#0F766E] text-white font-black text-base shadow-sm ring-1 ring-[#5EEAD4]/20">
@@ -280,7 +283,7 @@ export function AppSidebar({
                                     {activeAgent.role || "CRM Workspace"}
                                 </span>
                             </div>
-                        </a>
+                        </Link>
                         <SidebarTrigger className="hidden md:flex ml-auto h-7 w-7 rounded-lg hover:bg-[#17564D] text-[#CFE3DE] group-data-[collapsible=icon]:hidden cursor-pointer" />
                     </div>
                 </SidebarHeader>
@@ -335,7 +338,7 @@ export function AppSidebar({
                                                                 : "text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
                                                         }`}
                                                     >
-                                                        <a href={resolvedUrl} className="flex items-center gap-2.5 w-full">
+                                                        <Link href={resolvedUrl} className="flex items-center gap-2.5 w-full">
                                                             {/* Active indicator bar */}
                                                             {isActive && (
                                                                 <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-[#5EEAD4] rounded-r" />
@@ -356,7 +359,7 @@ export function AppSidebar({
                                                                     {liveBadge}
                                                                 </span>
                                                             )}
-                                                        </a>
+                                                        </Link>
                                                     </SidebarMenuButton>
                                                 )
 
@@ -399,10 +402,10 @@ export function AppSidebar({
                                             : "text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
                                     }`}
                                 >
-                                    <a href={`/settings`} className="flex items-center gap-2.5">
+                                    <Link href="/settings" className="flex items-center gap-2.5">
                                         <Settings className="size-4 shrink-0 text-[#A7D7CD]" />
                                         <span className="truncate group-data-[collapsible=icon]:hidden">Settings</span>
-                                    </a>
+                                    </Link>
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
 
@@ -412,12 +415,12 @@ export function AppSidebar({
                                     asChild
                                     className="rounded-lg px-2.5 py-1.5 text-[13px] text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
                                 >
-                                    <a href={`/mobile-agent`} className="flex items-center gap-2.5">
+                                    <Link href="/mobile-agent" className="flex items-center gap-2.5">
                                         <Smartphone className="size-4 shrink-0 text-[#F59E0B]" />
                                         <span className="truncate group-data-[collapsible=icon]:hidden">
                                             Agent Mobile App
                                         </span>
-                                    </a>
+                                    </Link>
                                 </SidebarMenuButton>
                             </SidebarMenuItem>
                         </SidebarMenu>

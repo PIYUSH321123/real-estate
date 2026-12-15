@@ -86,7 +86,7 @@ export function DataTable<TData, TValue>({
         getIntegrationsAction(companySlug)
             .then((res) => {
                 if (res.success) {
-                    const meta = res.data.find((item: any) => item.id === "meta")
+                    const meta = res.data.find((item) => item.id === "meta")
                     if (meta && meta.syncEnabled && meta.accountId) {
                         setMetaAccountId(meta.accountId)
                     }

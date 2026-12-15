@@ -93,9 +93,26 @@ interface AiAdStudioProps {
     onCampaignCreated: (newCampaign: Campaign) => void
 }
 
+let createMsgSeq = 1
+function nextCreateMsgId() {
+    createMsgSeq += 1
+    return `msg-${createMsgSeq}`
+}
+
 export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
-    const [isMobile, setIsMobile] = useState(false)
-    const [isMounted, setIsMounted] = useState(false)
+    const isMounted = React.useSyncExternalStore(
+        () => () => {},
+        () => true,
+        () => false
+    )
+    const isMobile = React.useSyncExternalStore(
+        (cb) => {
+            window.addEventListener("resize", cb)
+            return () => window.removeEventListener("resize", cb)
+        },
+        () => window.innerWidth < 768,
+        () => false
+    )
     const [activeMobileTab, setActiveMobileTab] = useState<"chat" | "edit" | "preview">("chat")
     const [chatOpen, setChatOpen] = useState(false)
 
@@ -128,17 +145,6 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
 
     const chatEndRef = useRef<HTMLDivElement>(null)
 
-    // Handle screen resizing to switch to mobile layout if needed
-    useEffect(() => {
-        setIsMounted(true)
-        const handleResize = () => {
-            setIsMobile(window.innerWidth < 768)
-        }
-        handleResize()
-        window.addEventListener("resize", handleResize)
-        return () => window.removeEventListener("resize", handleResize)
-    }, [])
-
     // Scroll chat to bottom
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -155,8 +161,9 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
     const handleSendPrompt = (promptText: string) => {
         if (!promptText.trim()) return
 
+        const userMsgId = nextCreateMsgId()
         const userMessage: Message = {
-            id: `msg-${Date.now()}`,
+            id: userMsgId,
             role: "user",
             content: promptText,
             timestamp: new Date()
@@ -237,8 +244,8 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
     const handleGenerateImage = () => {
         setIsGeneratingImage(true)
         setTimeout(() => {
-            // Swap between the two generated images
-            const newImage = adForm.imageUrl === "/physio-ad-1.png" ? "/physio-ad-2.png" : "/physio-ad-1.png"
+            // Swap between verified local property showcase creatives
+            const newImage = adForm.imageUrl === "/properties/skyline-1.jpg" ? "/properties/orchid-1.jpg" : "/properties/skyline-1.jpg"
             handleInputChange("imageUrl", newImage)
             setIsGeneratingImage(false)
             toast.success("AI generated a new high-quality ad image!")
@@ -573,7 +580,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     </Label>
                     <Select
                         value={adForm.platform}
-                        onValueChange={(val: any) => handleInputChange("platform", val)}
+                        onValueChange={(val: AdFormState["platform"]) => handleInputChange("platform", val)}
                     >
                         <SelectTrigger id="editor-platform" className="h-9 w-full flex">
                             <SelectValue placeholder="Select Platform" />
