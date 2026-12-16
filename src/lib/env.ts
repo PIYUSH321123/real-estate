@@ -99,9 +99,13 @@ const serverEnvSchema = z.object({
   TTS_API_KEY: z.string().min(1).optional(),
   OPENAI_API_KEY: z.string().min(1).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_API_KEYS: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).optional(),
   GROQ_API_KEY: z.string().min(1).optional(),
   DEEPGRAM_API_KEY: z.string().min(1).optional(),
+  DEEPGRAM_TTS_MODEL: z.string().min(1).optional(),
   ELEVENLABS_API_KEY: z.string().min(1).optional(),
+  ELEVENLABS_VOICE_ID: z.string().min(1).optional(),
   SARVAM_API_KEY: z.string().min(1).optional(),
 });
 
@@ -249,6 +253,7 @@ export function getEnvReadinessReport(): EnvReadinessReport {
     normalizeOptional(process.env.LLM_API_KEY) ||
       normalizeOptional(process.env.OPENAI_API_KEY) ||
       normalizeOptional(process.env.GEMINI_API_KEY) ||
+      normalizeOptional(process.env.GEMINI_API_KEYS) ||
       normalizeOptional(process.env.GROQ_API_KEY)
   );
   const hasStt = Boolean(
@@ -261,7 +266,7 @@ export function getEnvReadinessReport(): EnvReadinessReport {
       normalizeOptional(process.env.SARVAM_API_KEY)
   );
   const aiMissing: string[] = [];
-  if (!hasLlm) aiMissing.push("LLM_API_KEY | OPENAI_API_KEY | GEMINI_API_KEY | GROQ_API_KEY");
+  if (!hasLlm) aiMissing.push("LLM_API_KEY | OPENAI_API_KEY | GEMINI_API_KEY | GEMINI_API_KEYS | GROQ_API_KEY");
   if (!hasStt) aiMissing.push("STT_API_KEY | DEEPGRAM_API_KEY");
   if (!hasTts) aiMissing.push("TTS_API_KEY | ELEVENLABS_API_KEY | SARVAM_API_KEY");
 

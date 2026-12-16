@@ -105,12 +105,46 @@ export interface TtsProvider {
 
 function getConfiguredKey(...candidates: Array<string | undefined>): string | undefined {
   for (const val of candidates) {
-    const trimmed = val?.trim();
-    if (trimmed && !isPlaceholderValue(trimmed)) {
-      return trimmed;
+    if (!val) continue;
+    const parts = val.split(",").map((part) => part.trim()).filter(Boolean);
+    for (const part of parts) {
+      if (!isPlaceholderValue(part)) {
+        return part;
+      }
     }
   }
   return undefined;
+}
+
+function inferLlmProviderFromKey(apiKey: string): "gemini" | "groq" | "openai" {
+  if (apiKey.startsWith("AIza")) return "gemini";
+  if (apiKey.startsWith("gsk_")) return "groq";
+  return "openai";
+}
+
+function stripJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+  }
+  return trimmed;
+}
+
+function mapLanguageToDeepgramCode(language: string): string {
+  const normalized = (language || "").trim().toLowerCase();
+  if (normalized.includes("hinglish")) return "multi";
+  if (normalized.includes("hindi")) return "hi";
+  if (normalized.includes("marathi")) return "mr";
+  if (normalized.includes("tamil")) return "ta";
+  if (normalized.includes("telugu")) return "te";
+  if (normalized.includes("kannada")) return "kn";
+  if (normalized.includes("gujarati")) return "gu";
+  if (normalized.includes("bengali")) return "bn";
+  if (normalized.includes("english")) return "en-IN";
+  return "en-IN";
 }
 
 export function getAiVoiceProviderConfig() {
@@ -118,28 +152,51 @@ export function getAiVoiceProviderConfig() {
   const sttKey = getConfiguredKey(process.env.STT_API_KEY, process.env.DEEPGRAM_API_KEY);
 
   const explicitLlmProvider = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
+  const geminiKey = getConfiguredKey(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
+  const openAiKey = getConfiguredKey(process.env.OPENAI_API_KEY);
+  const groqKey = getConfiguredKey(process.env.GROQ_API_KEY);
+  const genericLlmKey = getConfiguredKey(process.env.LLM_API_KEY);
+
   let llmProvider = explicitLlmProvider;
-  let llmKey = getConfiguredKey(process.env.LLM_API_KEY);
-  if (!llmKey) {
-    if (getConfiguredKey(process.env.OPENAI_API_KEY)) {
-      llmProvider = llmProvider || "openai";
-      llmKey = getConfiguredKey(process.env.OPENAI_API_KEY);
-    } else if (getConfiguredKey(process.env.GROQ_API_KEY)) {
-      llmProvider = llmProvider || "groq";
-      llmKey = getConfiguredKey(process.env.GROQ_API_KEY);
-    } else if (getConfiguredKey(process.env.GEMINI_API_KEY)) {
-      llmProvider = llmProvider || "gemini";
-      llmKey = getConfiguredKey(process.env.GEMINI_API_KEY);
+  let llmKey = genericLlmKey;
+
+  if (llmKey) {
+    if (!llmProvider) {
+      if (llmKey.startsWith("AIza") || (geminiKey && llmKey === geminiKey)) {
+        llmProvider = "gemini";
+      } else {
+        llmProvider = inferLlmProviderFromKey(llmKey);
+      }
+    }
+  } else if (geminiKey) {
+    llmProvider = llmProvider || "gemini";
+    llmKey = geminiKey;
+  } else if (openAiKey) {
+    llmProvider = llmProvider || "openai";
+    llmKey = openAiKey;
+  } else if (groqKey) {
+    llmProvider = llmProvider || "groq";
+    llmKey = groqKey;
+  }
+  llmProvider = llmProvider || "gemini";
+
+  const explicitTtsProvider = (process.env.TTS_PROVIDER || "").trim().toLowerCase();
+  const elevenKey = getConfiguredKey(process.env.ELEVENLABS_API_KEY);
+  const sarvamKey = getConfiguredKey(process.env.SARVAM_API_KEY);
+  const genericTtsKey = getConfiguredKey(process.env.TTS_API_KEY);
+
+  let ttsProvider = explicitTtsProvider;
+  const ttsKey = genericTtsKey || elevenKey || sarvamKey;
+  if (!ttsProvider && ttsKey) {
+    if (sttKey && ttsKey === sttKey) {
+      ttsProvider = "deepgram";
+    } else if (!elevenKey && sarvamKey && !ttsKey.startsWith("sk_")) {
+      ttsProvider = "sarvam";
+    } else {
+      ttsProvider = "elevenlabs";
     }
   }
-  llmProvider = llmProvider || "openai";
-
-  const ttsProvider = (process.env.TTS_PROVIDER || "elevenlabs").trim().toLowerCase();
-  const ttsKey = getConfiguredKey(
-    process.env.TTS_API_KEY,
-    process.env.ELEVENLABS_API_KEY,
-    process.env.SARVAM_API_KEY
-  );
+  ttsProvider = ttsProvider || "elevenlabs";
 
   return {
     stt: { provider: sttProvider, configured: Boolean(sttKey), apiKey: sttKey },
@@ -196,12 +253,16 @@ class HttpLlmProvider implements LlmProvider {
     }));
 
     if (this.name === "gemini") {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-        this.apiKey
-      )}`;
+      const geminiModel = process.env.GEMINI_MODEL?.trim() || "gemini-2.0-flash";
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        geminiModel
+      )}:generateContent`;
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": this.apiKey,
+        },
         body: JSON.stringify({
           contents: [
             {
@@ -221,7 +282,7 @@ class HttpLlmProvider implements LlmProvider {
       }
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-      const parsed = LlmStructuredOutputSchema.parse(JSON.parse(rawText));
+      const parsed = LlmStructuredOutputSchema.parse(JSON.parse(stripJsonFence(rawText)));
       return { aiResponse: parsed.aiResponse, entities: parsed.entities || {} };
     }
 
@@ -265,8 +326,11 @@ export function createSttProvider(): SttProvider | null {
   return {
     name: cfg.provider,
     async transcribe({ audio, mimeType, language }) {
+      const dgLang = mapLanguageToDeepgramCode(language);
       const res = await fetch(
-        `https://api.deepgram.com/v1/listen?model=nova-2&language=${encodeURIComponent(language)}`,
+        `https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&language=${encodeURIComponent(
+          dgLang
+        )}`,
         {
           method: "POST",
           headers: {
@@ -290,10 +354,73 @@ export function createTtsProvider(): TtsProvider | null {
   const cfg = getAiVoiceProviderConfig().tts;
   if (!cfg.configured || !cfg.apiKey) return null;
   const apiKey = cfg.apiKey;
+  const providerName = cfg.provider;
+
   return {
-    name: cfg.provider,
-    async synthesize({ text, voiceId }) {
-      const targetVoice = voiceId || "EXAVITQu4vr4xnSDxMaL";
+    name: providerName,
+    async synthesize({ text, voiceId, language }) {
+      if (providerName === "deepgram") {
+        const model = process.env.DEEPGRAM_TTS_MODEL?.trim() || "aura-asteria-en";
+        const res = await fetch(
+          `https://api.deepgram.com/v1/speak?model=${encodeURIComponent(model)}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Token ${apiKey}`,
+              "Content-Type": "application/json",
+              Accept: "audio/mpeg",
+            },
+            body: JSON.stringify({ text }),
+          }
+        );
+        if (!res.ok) {
+          throw new Error(`Deepgram TTS failed (${res.status})`);
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
+      }
+
+      if (providerName === "sarvam") {
+        const langLower = (language || "").toLowerCase();
+        const targetLanguageCode = langLower.includes("english")
+          ? "en-IN"
+          : langLower.includes("marathi")
+          ? "mr-IN"
+          : langLower.includes("tamil")
+          ? "ta-IN"
+          : langLower.includes("telugu")
+          ? "te-IN"
+          : langLower.includes("kannada")
+          ? "kn-IN"
+          : langLower.includes("gujarati")
+          ? "gu-IN"
+          : "hi-IN";
+        const res = await fetch("https://api.sarvam.ai/text-to-speech", {
+          method: "POST",
+          headers: {
+            "api-subscription-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            inputs: [text.slice(0, 500)],
+            target_language_code: targetLanguageCode,
+            speaker: voiceId || "anushka",
+            model: "bulbul:v2",
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(`Sarvam TTS failed (${res.status})`);
+        }
+        const data = await res.json();
+        const audioBase64 = data?.audios?.[0];
+        if (!audioBase64) {
+          throw new Error("Sarvam TTS returned empty audio");
+        }
+        return { audioBase64, mimeType: "audio/wav" };
+      }
+
+      const targetVoice =
+        voiceId || process.env.ELEVENLABS_VOICE_ID?.trim() || "EXAVITQu4vr4xnSDxMaL";
       const res = await fetch(
         `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(targetVoice)}`,
         {
@@ -303,11 +430,14 @@ export function createTtsProvider(): TtsProvider | null {
             "Content-Type": "application/json",
             Accept: "audio/mpeg",
           },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({
+            text,
+            model_id: "eleven_multilingual_v2",
+          }),
         }
       );
       if (!res.ok) {
-        throw new Error(`TTS provider failed (${res.status})`);
+        throw new Error(`ElevenLabs TTS failed (${res.status})`);
       }
       const buf = Buffer.from(await res.arrayBuffer());
       return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Bot, Send, Sparkles, User } from "lucide-react";
+import { AlertCircle, Bot, Mic, Send, Sparkles, Square, User, Volume2, VolumeX } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,13 @@ interface TranscriptViewProps {
   simTestInput: string;
   onChangeInput: (val: string) => void;
   onSendTurn: () => void;
+  recording?: boolean;
+  transcribing?: boolean;
+  speaking?: boolean;
+  autoSpeak?: boolean;
+  onToggleAutoSpeak?: () => void;
+  onToggleRecord?: () => void;
+  onSpeakText?: (text: string) => void;
 }
 
 const QUICK_PRESETS = [
@@ -51,6 +58,13 @@ export function TranscriptView({
   simTestInput,
   onChangeInput,
   onSendTurn,
+  recording = false,
+  transcribing = false,
+  speaking = false,
+  autoSpeak = true,
+  onToggleAutoSpeak,
+  onToggleRecord,
+  onSpeakText,
 }: TranscriptViewProps) {
   const heatLabel =
     extractedEntities.score >= 70 ? "Hot" : extractedEntities.score >= 40 ? "Warm" : "Cold";
@@ -68,6 +82,21 @@ export function TranscriptView({
               </span>
             </div>
             <div className="flex items-center gap-1.5">
+              {onToggleAutoSpeak && (
+                <button
+                  type="button"
+                  onClick={onToggleAutoSpeak}
+                  title={autoSpeak ? "Auto-speak AI replies enabled" : "Auto-speak AI replies muted"}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 cursor-pointer ${
+                    autoSpeak
+                      ? "bg-[#E3F2EF] text-[#0F766E] border-[#0F766E]/30"
+                      : "bg-[#F6F7F5] text-[#5B6B65] border-[#E3E7E4]"
+                  }`}
+                >
+                  {autoSpeak ? <Volume2 className="size-3" /> : <VolumeX className="size-3" />}
+                  <span>{speaking ? "Speaking..." : autoSpeak ? "TTS On" : "TTS Muted"}</span>
+                </button>
+              )}
               {providerMode && (
                 <span className="text-[10px] font-bold text-[#5B6B65] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-full">
                   {providerMode}
@@ -104,6 +133,16 @@ export function TranscriptView({
                       </>
                     )}
                     <span>· {msg.time}</span>
+                    {msg.speaker === "ai" && onSpeakText && (
+                      <button
+                        type="button"
+                        onClick={() => onSpeakText(msg.text)}
+                        className="text-[#0F766E] hover:underline inline-flex items-center gap-0.5 ml-1 cursor-pointer"
+                        title="Play reply via TTS"
+                      >
+                        <Volume2 className="size-3" />
+                      </button>
+                    )}
                   </div>
                   <div
                     className={`text-xs p-3 rounded-2xl max-w-[85%] leading-relaxed ${
@@ -177,16 +216,38 @@ export function TranscriptView({
         {/* Simulator Input Box */}
         <div className="space-y-2 pt-2 border-t border-[#EEF1EF]">
           <div className="flex gap-2">
+            {onToggleRecord && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onToggleRecord}
+                disabled={simulating || transcribing}
+                title={recording ? "Stop voice recording" : "Speak buyer response (Deepgram STT)"}
+                className={`h-9 px-3 shrink-0 text-xs font-bold ${
+                  recording
+                    ? "bg-red-50 border-red-300 text-red-700 hover:bg-red-100"
+                    : "bg-white border-[#CCD4CE] text-[#14211C]"
+                }`}
+              >
+                {recording ? <Square className="size-3.5" /> : <Mic className="size-3.5" />}
+              </Button>
+            )}
             <Input
               value={simTestInput}
               onChange={(e) => onChangeInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && onSendTurn()}
-              placeholder="Type buyer response (e.g. 'Can we do Saturday 4pm?')..."
+              placeholder={
+                transcribing
+                  ? "Transcribing speech with Deepgram..."
+                  : recording
+                  ? "Recording... click Stop when done"
+                  : "Type buyer response (e.g. 'Can we do Saturday 4pm?')..."
+              }
               className="h-9 text-xs bg-white"
             />
             <Button
               onClick={onSendTurn}
-              disabled={simulating}
+              disabled={simulating || recording || transcribing}
               className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs font-bold h-9 px-3 shrink-0"
             >
               <Send className="size-3.5" />

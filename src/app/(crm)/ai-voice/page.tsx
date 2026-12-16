@@ -123,6 +123,13 @@ export default function AiVoiceAgentPage() {
   const [simulating, setSimulating] = React.useState(false);
   const [simError, setSimError] = React.useState<string | null>(null);
   const [providerMode, setProviderMode] = React.useState<string | null>(null);
+  const [recording, setRecording] = React.useState(false);
+  const [transcribing, setTranscribing] = React.useState(false);
+  const [speaking, setSpeaking] = React.useState(false);
+  const [autoSpeak, setAutoSpeak] = React.useState(true);
+  const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = React.useRef<BlobPart[]>([]);
+  const activeAudioRef = React.useRef<HTMLAudioElement | null>(null);
   const [dialogueHistory, setDialogueHistory] = React.useState<SimulatorTurn[]>([]);
   const [extractedEntities, setExtractedEntities] =
     React.useState<SimulatorExtractedProfile>({
@@ -145,16 +152,55 @@ export default function AiVoiceAgentPage() {
     [selectedPersonaId]
   );
 
-  const handleSimulateUserTurn = async () => {
-    if (!simTestInput.trim() || simulating) return;
+  const playTtsReply = React.useCallback(
+    async (text: string) => {
+      if (!text.trim()) return;
+      try {
+        setSpeaking(true);
+        if (activeAudioRef.current) {
+          activeAudioRef.current.pause();
+          activeAudioRef.current = null;
+        }
+        const res = await fetch("/api/ai-voice/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            personaId: selectedPersonaId,
+            language: primaryLanguage,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success || !data.audioBase64) {
+          throw new Error(data.error || "TTS playback unavailable");
+        }
+        const audio = new Audio(`data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`);
+        activeAudioRef.current = audio;
+        audio.onended = () => setSpeaking(false);
+        audio.onerror = () => setSpeaking(false);
+        await audio.play();
+      } catch (err) {
+        setSpeaking(false);
+        const msg = err instanceof Error ? err.message : "TTS playback failed";
+        toast.error(msg);
+      }
+    },
+    [selectedPersonaId, primaryLanguage]
+  );
 
-    const userText = simTestInput.trim();
+  const runSimulationTurn = async (overrideText?: string) => {
+    const rawText = overrideText ?? simTestInput;
+    if (!rawText.trim() || simulating) return;
+
+    const userText = rawText.trim();
     const newHistory: SimulatorTurn[] = [
       ...dialogueHistory,
       { speaker: "user", text: userText, time: "Just now" },
     ];
     setDialogueHistory(newHistory);
-    setSimTestInput("");
+    if (overrideText === undefined) {
+      setSimTestInput("");
+    }
     setSimError(null);
     setSimulating(true);
 
@@ -209,12 +255,78 @@ export default function AiVoiceAgentPage() {
           score: typeof data.entities.score === "number" ? data.entities.score : prev.score,
         }));
       }
+
+      if (autoSpeak) {
+        void playTtsReply(data.aiResponse);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "AI voice simulation failed";
       setSimError(msg);
       toast.error(msg);
     } finally {
       setSimulating(false);
+    }
+  };
+
+  const handleSimulateUserTurn = () => runSimulationTurn();
+
+  const handleToggleRecord = async () => {
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      toast.error("Microphone capture is not supported in this browser.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      recordedChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+        const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size === 0) return;
+
+        setTranscribing(true);
+        try {
+          const fd = new FormData();
+          fd.append("audio", blob, "recording.webm");
+          fd.append("language", primaryLanguage);
+
+          const res = await fetch("/api/ai-voice/stt", { method: "POST", body: fd });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || "Speech transcription failed");
+          }
+          const transcript = String(data.transcript || "").trim();
+          if (!transcript) {
+            toast.info("No speech detected in recording.");
+            return;
+          }
+          await runSimulationTurn(transcript);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "STT transcription failed";
+          setSimError(msg);
+          toast.error(msg);
+        } finally {
+          setTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      toast.error("Microphone permission denied.");
     }
   };
 
@@ -401,6 +513,13 @@ export default function AiVoiceAgentPage() {
           simTestInput={simTestInput}
           onChangeInput={setSimTestInput}
           onSendTurn={handleSimulateUserTurn}
+          recording={recording}
+          transcribing={transcribing}
+          speaking={speaking}
+          autoSpeak={autoSpeak}
+          onToggleAutoSpeak={() => setAutoSpeak((prev) => !prev)}
+          onToggleRecord={handleToggleRecord}
+          onSpeakText={playTtsReply}
         />
       </div>
 
