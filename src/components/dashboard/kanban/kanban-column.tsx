@@ -4,6 +4,7 @@ import * as React from "react";
 import { ChevronDown, ChevronRight, Trophy, XCircle } from "lucide-react";
 import { Lead, LeadStage } from "@/types/real-estate";
 import { LeadKanbanCard } from "./lead-kanban-card";
+import { formatColumnBudgetTotal } from "@/lib/utils/money-format";
 
 interface KanbanColumnProps {
   stage: LeadStage;
@@ -23,17 +24,8 @@ export function KanbanColumn({
   const isTerminal = stage === "Won" || stage === "Lost";
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed && isTerminal);
 
-  // Compute total value in ₹ Cr or L
-  const totalValue = leads.reduce((sum, l) => {
-    return sum + (l.budgetMax || l.budgetMin || 8500000);
-  }, 0);
-
-  const valueDisplay =
-    totalValue >= 10000000
-      ? `₹${(totalValue / 10000000).toFixed(1)} Cr`
-      : totalValue > 0
-      ? `₹${Math.round(totalValue / 100000)} L`
-      : "₹0";
+  // Compute exact sum of visible cards' real budgets (no synthetic fallback)
+  const valueDisplay = formatColumnBudgetTotal(leads);
 
   // Stage indicator color
   const getStageBadgeColor = (s: LeadStage) => {

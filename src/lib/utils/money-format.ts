@@ -115,3 +115,32 @@ export function formatLeadBudget(params: {
   const rupees = resolveBudgetRupees(params);
   return formatInrCompact(rupees);
 }
+
+/**
+ * Sums the visible leads' real budgets in rupees (0 when unset, never a hardcoded default).
+ */
+export function sumColumnBudgetRupees(
+  leads: Array<{
+    budgetPaise?: number | string | bigint | null;
+    budgetDisplay?: string | null;
+    budgetMax?: number | null;
+    budgetMin?: number | null;
+  }>
+): number {
+  return leads.reduce((sum, lead) => {
+    const r = resolveBudgetRupees(lead);
+    return sum + (r && r > 0 ? r : 0);
+  }, 0);
+}
+
+export function formatColumnBudgetTotal(
+  leads: Array<{
+    budgetPaise?: number | string | bigint | null;
+    budgetDisplay?: string | null;
+    budgetMax?: number | null;
+    budgetMin?: number | null;
+  }>
+): string {
+  const totalRupees = sumColumnBudgetRupees(leads);
+  return formatInrCompact(totalRupees);
+}
