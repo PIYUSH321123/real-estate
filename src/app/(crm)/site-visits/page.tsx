@@ -420,27 +420,27 @@ export default function SiteVisitsPage() {
 
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs">
           <div className="flex items-center justify-between text-[#5B6B65]">
-            <span className="text-xs font-bold uppercase tracking-wider">Travel Time Saved</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Scheduled Today</span>
             <Timer className="size-4 text-[#D97706]" />
           </div>
           <div className="text-2xl font-black text-[#D97706] mt-2">
-            {todayVisits.length > 1 ? `~${(todayVisits.length - 1) * 12} Mins` : "0 Mins"}
+            {todayVisits.length}
           </div>
           <span className="text-[11px] text-[#5B6B65] mt-0.5 block">
-            AI path sequencing
+            Visits queued for today
           </span>
         </Card>
 
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs">
           <div className="flex items-center justify-between text-[#5B6B65]">
-            <span className="text-xs font-bold uppercase tracking-wider">Driving Circuit</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Completion Rate</span>
             <Fuel className="size-4 text-[#0F766E]" />
           </div>
           <div className="text-2xl font-black text-[#14211C] mt-2">
-            {todayVisits.length > 0 ? `${(todayVisits.length * 4.5).toFixed(1)} km` : "0 km"}
+            {visits.length > 0 ? `${Math.round((completedCount / visits.length) * 100)}%` : "—"}
           </div>
           <span className="text-[11px] text-[#5B6B65] mt-0.5 block">
-            Total loop mileage
+            {visits.length > 0 ? `${completedCount} of ${visits.length} completed` : "No visits logged yet"}
           </span>
         </Card>
       </div>
@@ -639,17 +639,13 @@ export default function SiteVisitsPage() {
             <div className="flex items-center gap-2.5">
               <Navigation className="size-4 shrink-0 text-[#0F766E]" />
               <span>
-                {todayVisits.length > 1 ? (
-                  <>
-                    <strong>Optimized sequence saves ~{(todayVisits.length - 1) * 12} min travel time.</strong> Reminders sent automatically with Google Maps pins.
-                  </>
-                ) : (
-                  "Schedule site visits to compute optimized route sequencing and travel time savings."
-                )}
+                {todayVisits.length > 0
+                  ? `${todayVisits.length} visit${todayVisits.length === 1 ? "" : "s"} scheduled today, ordered by slot time.`
+                  : "No site visits scheduled for today yet."}
               </span>
             </div>
             <span className="font-bold text-[#0F766E] hidden sm:inline">
-              {todayVisits.length > 0 ? "Live Transit Active" : "No active route"}
+              {todayVisits.length > 0 ? `${todayVisits.length} Today` : "No visits today"}
             </span>
           </div>
         </Card>
@@ -696,19 +692,19 @@ export default function SiteVisitsPage() {
                 </div>
               )}
 
-              {/* Geo Check-In Proximity Status Box */}
+              {/* Check-In Status Box */}
               <div className="p-3.5 bg-[#F6F7F5] rounded-xl border border-[#E3E7E4] space-y-2">
                 <div className="flex items-center justify-between font-bold text-[#14211C]">
                   <span className="flex items-center gap-1.5">
                     <MapPin className="size-3.5 text-[#0F766E]" />
-                    <span>GPS Verification</span>
+                    <span>Check-In Logging</span>
                   </span>
-                  <span className="text-[10px] font-bold text-[#0F766E] bg-[#E6F4F1] px-1.5 py-0.5 rounded">
-                    Active
+                  <span className="text-[10px] font-bold text-[#5B6B65] bg-white border border-[#E3E7E4] px-1.5 py-0.5 rounded">
+                    Manual
                   </span>
                 </div>
                 <p className="text-[11px] text-[#5B6B65] leading-relaxed">
-                  Proximity detection automatically verifies agent location within 150m of property geo-fence when checked in.
+                  Records agent check-in status and completion timestamp on the site visit log. Automated GPS geo-fencing is not enabled.
                 </p>
               </div>
 
@@ -726,7 +722,7 @@ export default function SiteVisitsPage() {
           </div>
 
           <div className="mt-4 pt-3 border-t border-[#EEF1EF] text-[11px] text-[#5B6B65]">
-            Automated site visit sequencing eliminates double-booking and reduces no-shows by 45%.
+            Visits are ordered chronologically by scheduled slot time for agent execution.
           </div>
         </Card>
       </div>

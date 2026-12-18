@@ -384,7 +384,7 @@ export default function CallsHubPage() {
           <div className="text-2xl font-black text-[#0F766E] mt-2">
             {callHistory.length > 0
               ? `${Math.round((callHistory.filter((c) => c.status === "Completed").length / callHistory.length) * 100)}%`
-              : "0%"}
+              : "—"}
           </div>
           <span className="text-[11px] text-[#5B6B65] mt-0.5 block">
             {callHistory.filter((c) => c.status === "Completed").length} Connected discussions
@@ -707,7 +707,7 @@ export default function CallsHubPage() {
                           AI Conversation Summary
                         </span>
                         <span className="text-[#5B6B65] font-normal text-[10px]">
-                          Sentiment: Positive (88%)
+                          Status: {call.status || "Logged"}
                         </span>
                       </div>
                       <p className="text-xs text-[#14211C] leading-relaxed">

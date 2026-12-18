@@ -364,7 +364,7 @@ export default function WhatsAppBusinessHubPage() {
           <div className="text-2xl font-black text-[#D97706] mt-2">
             {whatsappMessages.length > 0
               ? `${Math.round((whatsappMessages.filter((m) => m.sender === "client").length / whatsappMessages.length) * 100)}%`
-              : "0%"}
+              : "—"}
           </div>
           <span className="text-[11px] text-[#5B6B65] mt-0.5 block">
             {whatsappMessages.length > 0
