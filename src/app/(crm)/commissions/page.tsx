@@ -164,6 +164,7 @@ export default function CommissionsPage() {
   const [cfgGstRate, setCfgGstRate] = React.useState<string>("")
   const [cfgTdsApplicable, setCfgTdsApplicable] = React.useState<boolean>(false)
   const [cfgTdsRate, setCfgTdsRate] = React.useState<string>("0")
+  const [cfgAgencyPan, setCfgAgencyPan] = React.useState<string>("")
   const [taxError, setTaxError] = React.useState<string | null>(null)
   const [isSavingTax, setIsSavingTax] = React.useState<boolean>(false)
 
@@ -253,6 +254,7 @@ export default function CommissionsPage() {
         ? String(taxConfig.tdsRatePct)
         : "0"
     )
+    setCfgAgencyPan(taxConfig?.agencyPan || "")
     setTaxModalOpen(true)
   }
 
@@ -262,6 +264,7 @@ export default function CommissionsPage() {
     const sac = cfgSacCode.trim()
     const gstNum = Number(cfgGstRate)
     const tdsNum = cfgTdsApplicable ? Number(cfgTdsRate) : 0
+    const pan = cfgAgencyPan.trim().toUpperCase()
 
     if (!/^\d{6}$/.test(sac)) {
       setTaxError("SAC code must be exactly 6 digits (confirm with your CA).")
@@ -273,6 +276,10 @@ export default function CommissionsPage() {
     }
     if (cfgTdsApplicable && (!Number.isFinite(tdsNum) || tdsNum <= 0 || tdsNum > 20)) {
       setTaxError("Enter a valid TDS rate % between 0.01 and 20.")
+      return
+    }
+    if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+      setTaxError("Agency PAN must match ABCDE1234F format.")
       return
     }
 
@@ -288,6 +295,7 @@ export default function CommissionsPage() {
             gstRatePct: gstNum,
             tdsApplicable: cfgTdsApplicable,
             tdsRatePct: tdsNum,
+            agencyPan: pan || null,
           },
         }),
       })
@@ -560,7 +568,15 @@ export default function CommissionsPage() {
             }}
           >
             <DialogTrigger asChild>
-              <Button className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold rounded-lg px-4 h-9 text-xs flex items-center gap-2 shadow-sm cursor-pointer">
+              <Button
+                disabled={isLoading || !taxConfig?.isConfigured}
+                title={
+                  !taxConfig?.isConfigured
+                    ? "Configure organisation tax settings (SAC, GST, TDS) first"
+                    : "Record Closed Deal"
+                }
+                className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold rounded-lg px-4 h-9 text-xs flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 <Plus className="size-4" />
                 <span>Record Closed Deal</span>
               </Button>
@@ -817,7 +833,7 @@ export default function CommissionsPage() {
           <div className="flex items-start gap-2.5">
             <ShieldAlert className="size-4 shrink-0 mt-0.5 text-[#D97706]" />
             <div>
-              <strong>Configure tax settings:</strong> No SAC code, GST rate, or TDS rate is configured for this organisation. New deals will omit GST/TDS until configured. Confirm exact SAC and GST/TDS rules with your CA.
+              <strong>Tax setup required:</strong> No SAC code, GST rate, or TDS rule is configured for this organisation. Recording closed deals is blocked until an Admin saves Tax Settings. Confirm exact SAC and GST/TDS rules with your CA.
             </div>
           </div>
           {isAdmin && (
@@ -1377,6 +1393,16 @@ export default function CommissionsPage() {
                   />
                 </div>
               )}
+
+              <div className="grid gap-1">
+                <Label className="text-xs font-semibold">Agency PAN (Optional)</Label>
+                <Input
+                  value={cfgAgencyPan}
+                  onChange={(e) => setCfgAgencyPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10))}
+                  placeholder="ABCDE1234F"
+                  className="font-mono uppercase"
+                />
+              </div>
 
               {taxError && (
                 <div className="p-2 rounded bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C]">
