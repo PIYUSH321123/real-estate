@@ -26,12 +26,29 @@ import {
   VoicePersona,
 } from "@/components/ai-voice/ControlsPanel";
 import {
+  RealLeadOption,
   SimulatorExtractedProfile,
   SimulatorTurn,
   TranscriptView,
 } from "@/components/ai-voice/TranscriptView";
 import { useCrmStore } from "@/hooks/use-crm-store";
 import { toast } from "sonner";
+import {
+  DEFAULT_AI_VOICE_SETTINGS,
+  findUnknownMergeTags,
+  renderGreetingTemplate,
+  type AiVoiceScriptSettingsData,
+} from "@/lib/ai-voice/defaults";
+
+function mapHttpErrorMessage(status: number, fallbackMessage: string): string {
+  if (status === 401 || status === 403) {
+    return "Session expired. Please log in again.";
+  }
+  if (status === 429) {
+    return "Too many requests. Wait a moment.";
+  }
+  return fallbackMessage;
+}
 
 const VOICE_PERSONAS: VoicePersona[] = [
   {
@@ -39,6 +56,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Hindi Consultative (Female)",
     gender: "Female",
     languages: "Hindi & Hinglish",
+    defaultLanguage: "Hindi",
+    supportedLanguages: ["Hindi", "Hinglish"],
     accent: "Neutral Indian",
     recommendedFor: "Residential & luxury buyer inquiries",
     sampleAudioText:
@@ -49,6 +68,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Corporate English (Female)",
     gender: "Female",
     languages: "English & Hinglish",
+    defaultLanguage: "English",
+    supportedLanguages: ["English", "Hinglish"],
     accent: "Corporate Urban Indian",
     recommendedFor: "Corporate & IT corridor professionals",
     sampleAudioText:
@@ -59,6 +80,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Marathi & Hindi (Male)",
     gender: "Male",
     languages: "Marathi & Hindi",
+    defaultLanguage: "Marathi",
+    supportedLanguages: ["Marathi", "Hindi"],
     accent: "Regional Maharashtra",
     recommendedFor: "Regional buyers & family home seekers",
     sampleAudioText:
@@ -69,6 +92,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Executive English (Male)",
     gender: "Male",
     languages: "English",
+    defaultLanguage: "English",
+    supportedLanguages: ["English"],
     accent: "Clear Executive English",
     recommendedFor: "Commercial & investor inquiries",
     sampleAudioText:
@@ -79,6 +104,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Gujarati & Hindi (Female)",
     gender: "Female",
     languages: "Gujarati & Hindi",
+    defaultLanguage: "Gujarati",
+    supportedLanguages: ["Gujarati", "Hindi"],
     accent: "Warm Commercial",
     recommendedFor: "Investor community & retail spaces",
     sampleAudioText:
@@ -89,6 +116,8 @@ const VOICE_PERSONAS: VoicePersona[] = [
     name: "Tamil & English (Male)",
     gender: "Male",
     languages: "Tamil & English",
+    defaultLanguage: "Tamil",
+    supportedLanguages: ["Tamil", "English"],
     accent: "South Indian Tech Corridor",
     recommendedFor: "Relocating technology buyers",
     sampleAudioText:
@@ -103,30 +132,58 @@ export default function AiVoiceAgentPage() {
   const [selectedPersonaId, setSelectedPersonaId] = React.useState("hindi-female");
   const [primaryLanguage, setPrimaryLanguage] = React.useState("Hindi");
   const [speakingRate, setSpeakingRate] = React.useState("1.0");
-  const [latencyTier, setLatencyTier] = React.useState("ultra-low");
+  const [latencyTier, setLatencyTier] = React.useState("fast");
+
+  const [savedSettings, setSavedSettings] =
+    React.useState<AiVoiceScriptSettingsData>(DEFAULT_AI_VOICE_SETTINGS);
+  const [loadingSettings, setLoadingSettings] = React.useState(true);
+  const [savingSettings, setSavingSettings] = React.useState(false);
 
   const [greetingScript, setGreetingScript] = React.useState(
-    "Namaste {lead_name}! Main AI Property Assistant baat kar rahi hoon. Aapne {property_name} ke regarding query drop ki thi. Kya abhi 2 minute baat karne ka sahi samay hai?"
+    DEFAULT_AI_VOICE_SETTINGS.greetingScript
   );
   const [objectionNotes, setObjectionNotes] = React.useState(
-    "1. If client mentions budget constraint: Explain construction-linked payment plan.\n2. If client is busy: Offer WhatsApp brochure and ask preferred callback slot.\n3. If client requests walkthrough: Offer available weekend slots."
+    DEFAULT_AI_VOICE_SETTINGS.objectionNotes
   );
 
-  const [qualifyBhk, setQualifyBhk] = React.useState(true);
-  const [qualifyBudget, setQualifyBudget] = React.useState(true);
-  const [qualifyPurpose, setQualifyPurpose] = React.useState(true);
-  const [qualifyTimeline, setQualifyTimeline] = React.useState(true);
-  const [qualifyFinancing, setQualifyFinancing] = React.useState(true);
-  const [qualifySiteVisit, setQualifySiteVisit] = React.useState(true);
+  const [qualifyBhk, setQualifyBhk] = React.useState(DEFAULT_AI_VOICE_SETTINGS.qualifyBhk);
+  const [qualifyBudget, setQualifyBudget] = React.useState(DEFAULT_AI_VOICE_SETTINGS.qualifyBudget);
+  const [qualifyPurpose, setQualifyPurpose] = React.useState(DEFAULT_AI_VOICE_SETTINGS.qualifyPurpose);
+  const [qualifyTimeline, setQualifyTimeline] = React.useState(
+    DEFAULT_AI_VOICE_SETTINGS.qualifyTimeline
+  );
+  const [qualifyFinancing, setQualifyFinancing] = React.useState(
+    DEFAULT_AI_VOICE_SETTINGS.qualifyFinancing
+  );
+  const [qualifySiteVisit, setQualifySiteVisit] = React.useState(
+    DEFAULT_AI_VOICE_SETTINGS.qualifySiteVisit
+  );
 
   const [simTestInput, setSimTestInput] = React.useState("");
   const [simulating, setSimulating] = React.useState(false);
   const [simError, setSimError] = React.useState<string | null>(null);
+  const [ttsWarning, setTtsWarning] = React.useState<string | null>(null);
   const [providerMode, setProviderMode] = React.useState<string | null>(null);
   const [recording, setRecording] = React.useState(false);
   const [transcribing, setTranscribing] = React.useState(false);
   const [speaking, setSpeaking] = React.useState(false);
   const [autoSpeak, setAutoSpeak] = React.useState(true);
+  const [ttsCapabilities, setTtsCapabilities] = React.useState<{
+    provider: string;
+    configured: boolean;
+    supportsPace: boolean;
+  }>({ provider: "elevenlabs", configured: false, supportsPace: false });
+  const [playingSamplePersonaId, setPlayingSamplePersonaId] = React.useState<string | null>(null);
+  const [loadingSamplePersonaId, setLoadingSamplePersonaId] = React.useState<string | null>(null);
+  const sampleAudioCacheRef = React.useRef<
+    Map<string, { audioBase64: string; mimeType: string }>
+  >(new Map());
+  const [realLeads, setRealLeads] = React.useState<RealLeadOption[]>([]);
+  const [loadingLeads, setLoadingLeads] = React.useState(true);
+  const [selectedTestLeadId, setSelectedTestLeadId] = React.useState("");
+  const [extractedSiteVisitSlot, setExtractedSiteVisitSlot] = React.useState<string | undefined>(
+    undefined
+  );
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null);
   const recordedChunksRef = React.useRef<BlobPart[]>([]);
   const activeAudioRef = React.useRef<HTMLAudioElement | null>(null);
@@ -152,15 +209,171 @@ export default function AiVoiceAgentPage() {
     [selectedPersonaId]
   );
 
+  const selectedTestLead = React.useMemo(
+    () => realLeads.find((l) => l.id === selectedTestLeadId) || null,
+    [realLeads, selectedTestLeadId]
+  );
+
+  const renderedGreeting = React.useMemo(
+    () =>
+      selectedTestLead ? renderGreetingTemplate(greetingScript, selectedTestLead) : "",
+    [greetingScript, selectedTestLead]
+  );
+
+  const ttsPaceDisabledReason = !ttsCapabilities.configured
+    ? "Connect a TTS provider to customize speaking pace."
+    : `Speaking pace is not supported by ${ttsCapabilities.provider} TTS.`;
+
+  const languageMismatchWarning = React.useMemo(() => {
+    if (currentPersona.supportedLanguages.includes(primaryLanguage)) {
+      return null;
+    }
+    return `This persona speaks ${currentPersona.languages}, you selected ${primaryLanguage}.`;
+  }, [currentPersona, primaryLanguage]);
+
+  const unknownMergeTags = React.useMemo(
+    () => findUnknownMergeTags(greetingScript, objectionNotes),
+    [greetingScript, objectionNotes]
+  );
+
+  const hasUnsavedChanges = React.useMemo(
+    () =>
+      greetingScript !== savedSettings.greetingScript ||
+      objectionNotes !== savedSettings.objectionNotes ||
+      qualifyBhk !== savedSettings.qualifyBhk ||
+      qualifyBudget !== savedSettings.qualifyBudget ||
+      qualifyPurpose !== savedSettings.qualifyPurpose ||
+      qualifyTimeline !== savedSettings.qualifyTimeline ||
+      qualifyFinancing !== savedSettings.qualifyFinancing ||
+      qualifySiteVisit !== savedSettings.qualifySiteVisit,
+    [
+      greetingScript,
+      objectionNotes,
+      qualifyBhk,
+      qualifyBudget,
+      qualifyPurpose,
+      qualifyTimeline,
+      qualifyFinancing,
+      qualifySiteVisit,
+      savedSettings,
+    ]
+  );
+
+  const applyScriptSettings = React.useCallback((settings: AiVoiceScriptSettingsData) => {
+    setGreetingScript(settings.greetingScript);
+    setObjectionNotes(settings.objectionNotes);
+    setQualifyBhk(settings.qualifyBhk);
+    setQualifyBudget(settings.qualifyBudget);
+    setQualifyPurpose(settings.qualifyPurpose);
+    setQualifyTimeline(settings.qualifyTimeline);
+    setQualifyFinancing(settings.qualifyFinancing);
+    setQualifySiteVisit(settings.qualifySiteVisit);
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    async function loadSettings() {
+      try {
+        const res = await fetch("/api/ai-voice/settings", { cache: "no-store" });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            toast.error("Session expired. Please log in again.");
+          }
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (active && data?.success) {
+          if (data.settings) {
+            setSavedSettings(data.settings);
+            applyScriptSettings(data.settings);
+          }
+          if (data.ttsCapabilities) {
+            setTtsCapabilities(data.ttsCapabilities);
+          }
+        }
+      } catch {
+        // Keep defaults on transient load errors
+      } finally {
+        if (active) setLoadingSettings(false);
+      }
+    }
+    async function loadRealLeads() {
+      try {
+        const res = await fetch("/api/ai-voice/leads", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (active && data?.success && Array.isArray(data.leads)) {
+          setRealLeads(data.leads);
+        }
+      } catch {
+        // Non-fatal if leads list unavailable
+      } finally {
+        if (active) setLoadingLeads(false);
+      }
+    }
+    void loadSettings();
+    void loadRealLeads();
+    return () => {
+      active = false;
+    };
+  }, [applyScriptSettings]);
+
+  const handleSaveRules = async () => {
+    if (unknownMergeTags.length > 0 || !greetingScript.trim() || savingSettings) {
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const payload: AiVoiceScriptSettingsData = {
+        greetingScript: greetingScript.trim(),
+        objectionNotes: objectionNotes.trim(),
+        qualifyBhk,
+        qualifyBudget,
+        qualifyPurpose,
+        qualifyTimeline,
+        qualifyFinancing,
+        qualifySiteVisit,
+      };
+      const res = await fetch("/api/ai-voice/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success || !data.settings) {
+        const msg =
+          res.status === 400
+            ? data?.error || "Invalid script settings."
+            : mapHttpErrorMessage(res.status, "Failed to save script settings. Please try again.");
+        toast.error(msg);
+        return;
+      }
+      setSavedSettings(data.settings);
+      applyScriptSettings(data.settings);
+      toast.success("Voice script settings saved.");
+    } catch {
+      toast.error("Failed to save script settings. Please try again.");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleResetRules = () => {
+    applyScriptSettings(DEFAULT_AI_VOICE_SETTINGS);
+    toast.info("Default script restored. Click Save changes to update your workspace.");
+  };
+
   const playTtsReply = React.useCallback(
     async (text: string) => {
       if (!text.trim()) return;
+      setTtsWarning(null);
       try {
         setSpeaking(true);
         if (activeAudioRef.current) {
           activeAudioRef.current.pause();
           activeAudioRef.current = null;
         }
+        const paceNum = Number(speakingRate);
         const res = await fetch("/api/ai-voice/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -168,29 +381,153 @@ export default function AiVoiceAgentPage() {
             text,
             personaId: selectedPersonaId,
             language: primaryLanguage,
+            ...(ttsCapabilities.supportsPace && Number.isFinite(paceNum) ? { pace: paceNum } : {}),
           }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success || !data.audioBase64) {
-          throw new Error(data.error || "TTS playback unavailable");
+          const msg = mapHttpErrorMessage(
+            res.status,
+            "Voice playback failed. Reply is shown as text."
+          );
+          setSpeaking(false);
+          setTtsWarning(msg);
+          toast.error(msg);
+          return;
         }
         const audio = new Audio(`data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`);
         activeAudioRef.current = audio;
         audio.onended = () => setSpeaking(false);
-        audio.onerror = () => setSpeaking(false);
+        audio.onerror = () => {
+          setSpeaking(false);
+          const msg = "Voice playback failed. Reply is shown as text.";
+          setTtsWarning(msg);
+          toast.error(msg);
+        };
         await audio.play();
-      } catch (err) {
+      } catch {
         setSpeaking(false);
-        const msg = err instanceof Error ? err.message : "TTS playback failed";
+        const msg = "Voice playback failed. Reply is shown as text.";
+        setTtsWarning(msg);
         toast.error(msg);
       }
     },
-    [selectedPersonaId, primaryLanguage]
+    [selectedPersonaId, primaryLanguage, ttsCapabilities.supportsPace, speakingRate]
   );
+
+  const playBase64Audio = React.useCallback(
+    async (audioBase64: string, mimeType: string, onDone?: () => void) => {
+      if (activeAudioRef.current) {
+        activeAudioRef.current.pause();
+        activeAudioRef.current = null;
+      }
+      const audio = new Audio(`data:${mimeType || "audio/mpeg"};base64,${audioBase64}`);
+      activeAudioRef.current = audio;
+      audio.onended = () => onDone?.();
+      audio.onerror = () => onDone?.();
+      await audio.play();
+    },
+    []
+  );
+
+  const handlePlaySample = React.useCallback(
+    async (persona: VoicePersona) => {
+      if (playingSamplePersonaId === persona.id) {
+        if (activeAudioRef.current) {
+          activeAudioRef.current.pause();
+          activeAudioRef.current = null;
+        }
+        setPlayingSamplePersonaId(null);
+        return;
+      }
+
+      const paceKey = ttsCapabilities.supportsPace ? speakingRate : "default";
+      const cacheKey = `${persona.id}:${paceKey}`;
+      const cached = sampleAudioCacheRef.current.get(cacheKey);
+      if (cached) {
+        try {
+          setPlayingSamplePersonaId(persona.id);
+          await playBase64Audio(cached.audioBase64, cached.mimeType, () =>
+            setPlayingSamplePersonaId(null)
+          );
+        } catch {
+          setPlayingSamplePersonaId(null);
+          toast.error("Voice playback failed. Reply is shown as text.");
+        }
+        return;
+      }
+
+      setLoadingSamplePersonaId(persona.id);
+      try {
+        const paceNum = Number(speakingRate);
+        const res = await fetch("/api/ai-voice/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: persona.sampleAudioText,
+            personaId: persona.id,
+            language: persona.defaultLanguage,
+            ...(ttsCapabilities.supportsPace && Number.isFinite(paceNum) ? { pace: paceNum } : {}),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success || !data.audioBase64) {
+          toast.error(
+            mapHttpErrorMessage(res.status, "Voice playback failed. Reply is shown as text.")
+          );
+          return;
+        }
+        const entry = {
+          audioBase64: String(data.audioBase64),
+          mimeType: String(data.mimeType || "audio/mpeg"),
+        };
+        sampleAudioCacheRef.current.set(cacheKey, entry);
+        setPlayingSamplePersonaId(persona.id);
+        await playBase64Audio(entry.audioBase64, entry.mimeType, () =>
+          setPlayingSamplePersonaId(null)
+        );
+      } catch {
+        setPlayingSamplePersonaId(null);
+        toast.error("Voice playback failed. Reply is shown as text.");
+      } finally {
+        setLoadingSamplePersonaId(null);
+      }
+    },
+    [
+      playingSamplePersonaId,
+      ttsCapabilities.supportsPace,
+      speakingRate,
+      playBase64Audio,
+    ]
+  );
+
+  const handleClearConversation = React.useCallback(() => {
+    if (simulating || transcribing) return;
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current = null;
+    }
+    setSpeaking(false);
+    setPlayingSamplePersonaId(null);
+    setDialogueHistory([]);
+    setSimError(null);
+    setTtsWarning(null);
+    setProviderMode(null);
+    setExtractedSiteVisitSlot(undefined);
+    setExtractedEntities({
+      bhk: "—",
+      locality: "—",
+      budget: "—",
+      purpose: "—",
+      timeline: "—",
+      loanNeeded: "—",
+      score: 0,
+    });
+  }, [simulating, transcribing]);
 
   const runSimulationTurn = async (overrideText?: string) => {
     const rawText = overrideText ?? simTestInput;
-    if (!rawText.trim() || simulating) return;
+    if (!rawText.trim() || simulating || transcribing) return;
 
     const userText = rawText.trim();
     const newHistory: SimulatorTurn[] = [
@@ -202,6 +539,7 @@ export default function AiVoiceAgentPage() {
       setSimTestInput("");
     }
     setSimError(null);
+    setTtsWarning(null);
     setSimulating(true);
 
     const existingPayload = {
@@ -216,6 +554,7 @@ export default function AiVoiceAgentPage() {
       score: extractedEntities.score,
     };
 
+    const startedAt = performance.now();
     try {
       const res = await fetch("/api/ai-voice/simulate", {
         method: "POST",
@@ -224,16 +563,23 @@ export default function AiVoiceAgentPage() {
           personaId: selectedPersonaId,
           language: primaryLanguage,
           userMessage: userText,
-          history: newHistory,
+          history: newHistory.map(({ speaker, text, time }) => ({ speaker, text, time })),
           existingEntities: existingPayload,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success || !data.aiResponse) {
-        throw new Error(data.error || "AI voice simulation failed");
+        const msg = mapHttpErrorMessage(
+          res.status,
+          "AI service is unavailable. Please try again."
+        );
+        setSimError(msg);
+        toast.error(msg);
+        return;
       }
 
+      const latencySeconds = Math.max(0.1, (performance.now() - startedAt) / 1000);
       setProviderMode(data.mock ? "Dev Mock" : data.provider || "Live LLM");
       setDialogueHistory([
         ...newHistory,
@@ -241,10 +587,14 @@ export default function AiVoiceAgentPage() {
           speaker: "ai",
           text: data.aiResponse,
           time: data.timestamp || "Just now",
+          latencySeconds,
         },
       ]);
 
       if (data.entities) {
+        if (data.entities.siteVisitSlot) {
+          setExtractedSiteVisitSlot(data.entities.siteVisitSlot);
+        }
         setExtractedEntities((prev) => ({
           bhk: data.entities.bhk || prev.bhk,
           locality: data.entities.locality || prev.locality,
@@ -259,8 +609,8 @@ export default function AiVoiceAgentPage() {
       if (autoSpeak) {
         void playTtsReply(data.aiResponse);
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "AI voice simulation failed";
+    } catch {
+      const msg = "AI service is unavailable. Please try again.";
       setSimError(msg);
       toast.error(msg);
     } finally {
@@ -271,13 +621,17 @@ export default function AiVoiceAgentPage() {
   const handleSimulateUserTurn = () => runSimulationTurn();
 
   const handleToggleRecord = async () => {
+    if (simulating || transcribing) return;
+
     if (recording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
       return;
     }
 
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      toast.error("Microphone capture is not supported in this browser.");
+      const msg = "Microphone access denied. Allow it in browser settings.";
+      setSimError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -294,8 +648,14 @@ export default function AiVoiceAgentPage() {
         stream.getTracks().forEach((t) => t.stop());
         setRecording(false);
         const blob = new Blob(recordedChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        if (blob.size === 0) return;
+        if (blob.size === 0) {
+          const msg = "Couldn't understand audio. Try again.";
+          setSimError(msg);
+          toast.error(msg);
+          return;
+        }
 
+        setSimError(null);
         setTranscribing(true);
         try {
           const fd = new FormData();
@@ -305,16 +665,25 @@ export default function AiVoiceAgentPage() {
           const res = await fetch("/api/ai-voice/stt", { method: "POST", body: fd });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
-            throw new Error(data.error || "Speech transcription failed");
+            const msg = mapHttpErrorMessage(
+              res.status,
+              "Couldn't understand audio. Try again."
+            );
+            setSimError(msg);
+            toast.error(msg);
+            return;
           }
           const transcript = String(data.transcript || "").trim();
           if (!transcript) {
-            toast.info("No speech detected in recording.");
+            const msg = "Couldn't understand audio. Try again.";
+            setSimError(msg);
+            toast.error(msg);
             return;
           }
+          setTranscribing(false);
           await runSimulationTurn(transcript);
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "STT transcription failed";
+        } catch {
+          const msg = "Couldn't understand audio. Try again.";
           setSimError(msg);
           toast.error(msg);
         } finally {
@@ -326,7 +695,9 @@ export default function AiVoiceAgentPage() {
       recorder.start();
       setRecording(true);
     } catch {
-      toast.error("Microphone permission denied.");
+      const msg = "Microphone access denied. Allow it in browser settings.";
+      setSimError(msg);
+      toast.error(msg);
     }
   };
 
@@ -391,9 +762,12 @@ export default function AiVoiceAgentPage() {
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
               AI Voice Agent &amp; Qualification Studio
             </h1>
-            <span className="bg-[#E3F2EF] text-[#0F766E] text-xs font-bold px-2.5 py-0.5 rounded-full border border-[#CCFBF1] flex items-center gap-1">
+            <span
+              title="Server checks tenant consent, opt-outs, and 09:00–21:00 IST window (prod). External NDNC registry scrub is not connected, and /v1/ai-calls batch screening skips DND lookup."
+              className="bg-[#E3F2EF] text-[#0F766E] text-xs font-bold px-2.5 py-0.5 rounded-full border border-[#CCFBF1] flex items-center gap-1 cursor-help"
+            >
               <ShieldCheck className="size-3.5 text-[#0F766E]" />
-              Screen W15 · TRAI Compliant
+              Screen W15 · Consent &amp; IST Window Checks
             </span>
           </div>
           <p className="text-sm text-[#5B6B65] mt-0.5">
@@ -426,9 +800,12 @@ export default function AiVoiceAgentPage() {
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs">
           <div className="text-[11px] font-bold text-[#5B6B65] uppercase">Calling Window</div>
           <div className="text-xl font-black text-[#14211C] my-0.5">09:00 – 21:00 IST</div>
-          <span className="text-[11px] text-[#0F766E] font-medium flex items-center gap-1">
+          <span
+            title="09:00–21:00 IST window is enforced server-side in production. External NDNC registry scrub is not connected."
+            className="text-[11px] text-[#5B6B65] font-medium flex items-center gap-1 cursor-help"
+          >
             <CheckCircle2 className="size-3 text-[#0F766E]" />
-            TRAI TCCCPR enforced
+            Window enforced (prod); NDNC not wired
           </span>
         </Card>
 
@@ -477,7 +854,10 @@ export default function AiVoiceAgentPage() {
         <ControlsPanel
           personas={VOICE_PERSONAS}
           selectedPersonaId={selectedPersonaId}
-          onSelectPersona={(p) => setSelectedPersonaId(p.id)}
+          onSelectPersona={(p) => {
+            setSelectedPersonaId(p.id);
+            setPrimaryLanguage(p.defaultLanguage);
+          }}
           primaryLanguage={primaryLanguage}
           onChangeLanguage={setPrimaryLanguage}
           speakingRate={speakingRate}
@@ -500,16 +880,30 @@ export default function AiVoiceAgentPage() {
           onChangeQualifyFinancing={setQualifyFinancing}
           qualifySiteVisit={qualifySiteVisit}
           onChangeQualifySiteVisit={setQualifySiteVisit}
-          onSaveRules={() => toast.success("AI Voice Agent Configuration Saved")}
+          languageMismatchWarning={languageMismatchWarning}
+          unknownMergeTags={unknownMergeTags}
+          hasUnsavedChanges={hasUnsavedChanges}
+          loadingSettings={loadingSettings}
+          savingSettings={savingSettings}
+          playingSamplePersonaId={playingSamplePersonaId}
+          loadingSamplePersonaId={loadingSamplePersonaId}
+          onPlaySample={handlePlaySample}
+          ttsSupportsPace={ttsCapabilities.supportsPace}
+          ttsPaceDisabledReason={ttsPaceDisabledReason}
+          onSaveRules={handleSaveRules}
+          onResetRules={handleResetRules}
         />
 
         <TranscriptView
           personaName={currentPersona.name}
+          language={primaryLanguage}
           dialogueHistory={dialogueHistory}
           simulating={simulating}
           simError={simError}
+          ttsWarning={ttsWarning}
           providerMode={providerMode}
           extractedEntities={extractedEntities}
+          extractedSiteVisitSlot={extractedSiteVisitSlot}
           simTestInput={simTestInput}
           onChangeInput={setSimTestInput}
           onSendTurn={handleSimulateUserTurn}
@@ -520,6 +914,12 @@ export default function AiVoiceAgentPage() {
           onToggleAutoSpeak={() => setAutoSpeak((prev) => !prev)}
           onToggleRecord={handleToggleRecord}
           onSpeakText={playTtsReply}
+          onClearConversation={handleClearConversation}
+          realLeads={realLeads}
+          loadingLeads={loadingLeads}
+          selectedTestLeadId={selectedTestLeadId}
+          onSelectTestLead={setSelectedTestLeadId}
+          renderedGreeting={renderedGreeting}
         />
       </div>
 
@@ -532,7 +932,7 @@ export default function AiVoiceAgentPage() {
               <span>Launch AI Voice Calling Batch</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-[#5B6B65]">
-              Outbound calls are automatically pre-screened through the TRAI Compliance Gatekeeper (Screen W21) before dispatch.
+              Pre-screens leads via /v1/ai-calls (checks tenant consent, opt-outs, and 09:00–21:00 IST window; external NDNC &amp; /v1/ai-calls DND lookup are not yet wired).
             </DialogDescription>
           </DialogHeader>
 
@@ -569,7 +969,7 @@ export default function AiVoiceAgentPage() {
               </div>
               <div className="flex items-center justify-between text-[11px] font-bold">
                 <span className="text-[#5B6B65]">Virtual PBX Route:</span>
-                <span className="text-[#0F766E]">TRAI 140-Series Verified Service Route</span>
+                <span className="text-[#0F766E]">Service Calling Route (09:00–21:00 IST)</span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-bold">
                 <span className="text-[#5B6B65]">Enforcement Rules:</span>

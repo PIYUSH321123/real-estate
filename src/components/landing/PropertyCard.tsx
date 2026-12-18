@@ -160,7 +160,7 @@ export function PropertyCard({
             <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3Z" />
             <path d="m9 12 2 2 4-4" />
           </svg>
-          <span>MahaRERA {property.reraNumber || "Verified"}</span>
+          <span>{property.reraNumber ? `MahaRERA ${property.reraNumber}` : "RERA ID pending"}</span>
         </div>
 
         <div className="gh-acts">

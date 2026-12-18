@@ -6,9 +6,9 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: `${SITE_CONFIG.brandName} | ${SITE_CONFIG.city} Homes You Can Walk Through This Weekend`,
   description:
-    `Verified 2, 3 and 4 BHK homes across ${SITE_CONFIG.city} with direct developer pricing and RERA-registered project details.`,
+    `2, 3 and 4 BHK homes across ${SITE_CONFIG.city} with direct developer pricing and RERA-registered project details.`,
   openGraph: {
-    title: `${SITE_CONFIG.brandName} — ${SITE_CONFIG.rera.authority} Verified ${SITE_CONFIG.city} Homes`,
+    title: `${SITE_CONFIG.brandName} — ${SITE_CONFIG.rera.authority} Registered ${SITE_CONFIG.city} Homes`,
     description:
       `Direct developer pricing, registered ${SITE_CONFIG.rera.authority} projects, and guided weekend site visits across ${SITE_CONFIG.city}.`,
     type: "website",

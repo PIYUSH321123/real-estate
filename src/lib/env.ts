@@ -11,7 +11,9 @@ const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 
   // Core App & Multi-Tenancy
+  APP_BASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_APP_URL: z.string().url().optional(),
+  NEXT_PUBLIC_PRODUCTION_URL: z.string().url().optional(),
   NEXT_PUBLIC_ROOT_DOMAIN: z.string().min(1).optional(),
   NEXT_PUBLIC_APP_NAME: z.string().min(1).default("Real Estate CRM"),
   NEXT_PUBLIC_LEGAL_ENTITY: z.string().min(1).default("Real Estate Advisory"),
@@ -28,7 +30,7 @@ const serverEnvSchema = z.object({
   NEXT_PUBLIC_RERA_AUTHORITY: z.string().default("MahaRERA"),
   NEXT_PUBLIC_RERA_URL: z.string().default("https://maharerait.maharashtra.gov.in/"),
   NEXT_PUBLIC_BROKERAGE_BADGE: z.string().default("Direct Inventory"),
-  NEXT_PUBLIC_BROKERAGE_CLAIM: z.string().default("Verified Developer Inventory"),
+  NEXT_PUBLIC_BROKERAGE_CLAIM: z.string().default("Direct Developer Inventory"),
   NEXT_PUBLIC_OFFICE_LINE1: z.string().default(""),
   NEXT_PUBLIC_OFFICE_LINE2: z.string().default(""),
   NEXT_PUBLIC_OFFICE_LOCALITY: z.string().default(""),
@@ -58,6 +60,7 @@ const serverEnvSchema = z.object({
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+  SUPABASE_DOCS_BUCKET: z.string().min(1).default("crm-documents"),
   SUPABASE_JWKS_URL: z.string().url().optional(),
 
   // Twilio India Telephony & DLT
@@ -93,13 +96,16 @@ const serverEnvSchema = z.object({
   AI_VOICE_USER_RATE_LIMIT: z.coerce.number().int().positive().default(30),
   STT_PROVIDER: z.string().min(1).optional(),
   STT_API_KEY: z.string().min(1).optional(),
+  // Optional override ("gemini" | "openai" | "groq"); auto-detected when omitted
   LLM_PROVIDER: z.string().min(1).optional(),
   LLM_API_KEY: z.string().min(1).optional(),
   TTS_PROVIDER: z.string().min(1).optional(),
   TTS_API_KEY: z.string().min(1).optional(),
+  // OPENAI_API_KEY is optional (Gemini via GEMINI_API_KEY / GEMINI_API_KEYS / AIza... is supported directly)
   OPENAI_API_KEY: z.string().min(1).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_API_KEYS: z.string().min(1).optional(),
+  // Optional Gemini model override (defaults to "gemini-3.8-flash")
   GEMINI_MODEL: z.string().min(1).optional(),
   GROQ_API_KEY: z.string().min(1).optional(),
   DEEPGRAM_API_KEY: z.string().min(1).optional(),
@@ -320,6 +326,18 @@ export function validateEnv(options: { strict?: boolean } = {}) {
   const strict = options.strict ?? isProd;
   const issues: string[] = [];
 
+  const rawAppBaseUrl =
+    normalizeOptional(process.env.APP_BASE_URL) ||
+    normalizeOptional(process.env.NEXT_PUBLIC_PRODUCTION_URL) ||
+    normalizeOptional(process.env.NEXT_PUBLIC_APP_URL);
+  if (
+    !rawAppBaseUrl ||
+    rawAppBaseUrl.includes("localhost") ||
+    rawAppBaseUrl.includes("127.0.0.1")
+  ) {
+    issues.push("APP_BASE_URL");
+  }
+
   if (!normalizeOptional(process.env.DATABASE_URL)) {
     issues.push("DATABASE_URL");
   }
@@ -407,4 +425,45 @@ export function validateEnv(options: { strict?: boolean } = {}) {
   }
 
   return { valid: issues.length === 0 && parsed.success, issues, parsed };
+}
+
+/**
+ * Resolves the canonical server base URL for shareable QR codes and webhook URLs.
+ * Prefers APP_BASE_URL -> NEXT_PUBLIC_PRODUCTION_URL -> NEXT_PUBLIC_APP_URL -> "".
+ */
+export function getServerAppBaseUrl(): {
+  baseUrl: string;
+  isLocalhost: boolean;
+  sourceEnvKey: "APP_BASE_URL" | "NEXT_PUBLIC_PRODUCTION_URL" | "NEXT_PUBLIC_APP_URL" | "none";
+} {
+  const candidates: Array<{
+    key: "APP_BASE_URL" | "NEXT_PUBLIC_PRODUCTION_URL" | "NEXT_PUBLIC_APP_URL";
+    value: string | undefined;
+  }> = [
+    { key: "APP_BASE_URL", value: normalizeOptional(process.env.APP_BASE_URL) },
+    {
+      key: "NEXT_PUBLIC_PRODUCTION_URL",
+      value: normalizeOptional(process.env.NEXT_PUBLIC_PRODUCTION_URL),
+    },
+    { key: "NEXT_PUBLIC_APP_URL", value: normalizeOptional(process.env.NEXT_PUBLIC_APP_URL) },
+  ];
+
+  for (const item of candidates) {
+    if (item.value) {
+      const cleaned = item.value.replace(/\/+$/, "");
+      const isLocalhost =
+        cleaned.includes("localhost") || cleaned.includes("127.0.0.1");
+      return {
+        baseUrl: cleaned,
+        isLocalhost,
+        sourceEnvKey: item.key,
+      };
+    }
+  }
+
+  return {
+    baseUrl: "",
+    isLocalhost: true,
+    sourceEnvKey: "none",
+  };
 }

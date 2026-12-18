@@ -293,7 +293,7 @@ export default function GharsetuPublicLandingPage() {
                 </div>
               )}
               <div>
-                <strong>MahaRERA:</strong> {detailModalProperty.reraNumber || "Verified"}
+                <strong>MahaRERA:</strong> {detailModalProperty.reraNumber || "Not provided"}
               </div>
             </div>
 

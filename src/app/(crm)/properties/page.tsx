@@ -29,6 +29,7 @@ import {
 
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { SITE_CONFIG } from "@/config/site-config"
 import {
   Dialog,
   DialogContent,
@@ -199,7 +200,7 @@ export default function PropertiesPage() {
       `• Price: *${property.priceDisplay}* (${property.status})\n` +
       `• Builder: ${property.builder || property.project || "Direct"}\n` +
       `• Possession: ${property.possessionDate || "Immediate"}\n` +
-      `• RERA ID: ${property.reraNumber || "Verified"}\n\n` +
+      `• RERA ID: ${property.reraNumber || "Not provided"}\n\n` +
       `Interested in scheduling a private site visit? Reply to arrange a viewing!`
     )
     window.open(`https://wa.me/?text=${text}`, "_blank")
@@ -254,7 +255,7 @@ export default function PropertiesPage() {
             </span>
           </div>
           <p className="text-sm text-[#5B6B65] mt-0.5">
-            Verified direct listings, floor specifications, pricing, buyer matching, and 1-tap WhatsApp sharing.
+            Direct listings, floor specifications, pricing, buyer matching, and 1-tap WhatsApp sharing.
           </p>
         </div>
 
@@ -492,7 +493,7 @@ export default function PropertiesPage() {
 
                   {/* Builder & Possession Subtitle */}
                   <div className="text-[11px] text-[#8A9993] flex items-center justify-between pt-1">
-                    <span>By {p.builder || p.project || "Gharsetu Direct"}</span>
+                    <span>By {p.builder || p.project || `${SITE_CONFIG.brandName} Direct`}</span>
                     <span>Possession: {p.possessionDate || "Immediate"}</span>
                   </div>
 
@@ -963,7 +964,7 @@ export default function PropertiesPage() {
                               `*${matchedProperty.title}* — ${matchedProperty.bhk} in ${matchedProperty.locality}\n` +
                               `• Price: *${matchedProperty.priceDisplay}* (${matchedProperty.status})\n` +
                               `• Area: ${matchedProperty.sqft} sqft\n` +
-                              `• RERA: ${matchedProperty.reraNumber || "Verified"}\n\n` +
+                              `• RERA: ${matchedProperty.reraNumber || "Not provided"}\n\n` +
                               `Would you like to schedule a private site visit this weekend?`
                             )
                             window.open(`https://wa.me/${match.lead.mobile.replace(/[^0-9]/g, "")}?text=${text}`, "_blank")

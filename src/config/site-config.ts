@@ -80,7 +80,9 @@ function readPublicStr(value: string | undefined, fallback = ""): string {
   return trimmed && trimmed !== "undefined" ? trimmed : fallback;
 }
 
-const brandName = readPublicStr(process.env.NEXT_PUBLIC_APP_NAME, "Real Estate CRM");
+export const BRAND = "Real Estate CRM";
+
+const brandName = readPublicStr(process.env.NEXT_PUBLIC_APP_NAME, BRAND);
 const legalEntityName = readPublicStr(process.env.NEXT_PUBLIC_LEGAL_ENTITY, brandName);
 const supportPhone = readPublicStr(process.env.NEXT_PUBLIC_SUPPORT_PHONE, "");
 const supportWhatsapp = readPublicStr(process.env.NEXT_PUBLIC_WHATSAPP_PHONE, supportPhone).replace(/\D/g, "");
@@ -100,6 +102,35 @@ const areaList: AreaHighlight[] = [
   { name: "Hadapsar", note: "Magarpatta & SP Infocity belt" },
   { name: "Lonavala", note: "Sahyadri hills & Pavna lake escapes" },
 ];
+
+export function getPublicBaseUrl(): string {
+  const prodUrl = readPublicStr(process.env.NEXT_PUBLIC_PRODUCTION_URL, "").replace(/\/+$/, "");
+  if (prodUrl) return prodUrl;
+
+  const configuredAppUrl = readPublicStr(process.env.NEXT_PUBLIC_APP_URL, "").replace(/\/+$/, "");
+  if (
+    configuredAppUrl &&
+    !configuredAppUrl.includes("localhost") &&
+    !configuredAppUrl.includes("127.0.0.1")
+  ) {
+    return configuredAppUrl;
+  }
+
+  const rootDomain = readPublicStr(process.env.NEXT_PUBLIC_ROOT_DOMAIN, "").replace(/\/+$/, "");
+  if (rootDomain) {
+    return rootDomain.startsWith("http") ? rootDomain : `https://${rootDomain}`;
+  }
+
+  return "";
+}
+
+export function getBrandExportSlug(): string {
+  const slug = brandName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  return slug || "real-estate-crm";
+}
 
 export const SITE_CONFIG: SiteConfig = {
   appUrl,
@@ -140,7 +171,7 @@ export const SITE_CONFIG: SiteConfig = {
   },
   brokerageClaim: {
     badgeText: readPublicStr(process.env.NEXT_PUBLIC_BROKERAGE_BADGE, "Direct Inventory"),
-    fullText: readPublicStr(process.env.NEXT_PUBLIC_BROKERAGE_CLAIM, "Verified Developer Inventory"),
+    fullText: readPublicStr(process.env.NEXT_PUBLIC_BROKERAGE_CLAIM, "Direct Developer Inventory"),
     disclaimer: "Terms and conditions apply based on project developer agreements.",
   },
   areas: areaList,

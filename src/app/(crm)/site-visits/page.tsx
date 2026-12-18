@@ -156,8 +156,8 @@ export default function SiteVisitsPage() {
     })
     if (!ok) return
 
-    toast.success("GPS Location Verified", {
-      description: `Arrived on-site at ${propTitle} for ${leadName}. GPS timestamp recorded.`,
+    toast.success("Site Visit Checked In", {
+      description: `Marked arrived at ${propTitle} for ${leadName}. Timestamp recorded.`,
     })
   }
 
@@ -411,10 +411,10 @@ export default function SiteVisitsPage() {
             <UserCheck className="size-4 text-[#0F766E]" />
           </div>
           <div className="text-2xl font-black text-[#0F766E] mt-2">
-            {completedCount} Verified
+            {completedCount} Completed
           </div>
           <span className="text-[11px] text-[#5B6B65] mt-0.5 block">
-            GPS verified on-site
+            Marked completed on-site
           </span>
         </Card>
 
@@ -606,7 +606,7 @@ export default function SiteVisitsPage() {
                         ) : (
                           <div className="h-8 px-2.5 rounded-lg bg-[#E6F4F1] text-[#0F766E] border border-[#0F766E]/20 text-xs font-bold flex items-center gap-1">
                             <Check className="size-3.5 stroke-[3]" />
-                            <span>Verified</span>
+                            <span>Checked in</span>
                           </div>
                         )}
 

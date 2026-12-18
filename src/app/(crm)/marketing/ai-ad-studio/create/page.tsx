@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/resizable"
 import { useSidebar } from "@/components/ui/sidebar"
 import { Button } from "@/components/ui/button"
+import { SITE_CONFIG, getBrandExportSlug } from "@/config/site-config"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -134,7 +135,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
         {
             id: "msg-1",
             role: "assistant",
-            content: "Hi! I'm your Gharsetu AI Real Estate Ad Studio assistant. I generate high-converting Meta Feed ads, Instagram Reels copy, and Google Search campaigns tailored for your property inventory. What property would you like to promote today?",
+            content: `Hi! I'm your ${SITE_CONFIG.brandName} AI Real Estate Ad Studio assistant. I generate high-converting Meta Feed ads, Instagram Reels copy, and Google Search campaigns tailored for your property inventory. What property would you like to promote today?`,
             timestamp: new Date()
         }
     ])
@@ -309,11 +310,11 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                         </div>
                         <div>
                             <div className="font-semibold text-sm hover:underline cursor-pointer flex items-center gap-1">
-                                Gharsetu Realty Hub
+                                {SITE_CONFIG.brandName} Hub
                                 <Check className="h-3 w-3 fill-blue-500 text-white rounded-full bg-blue-500 p-[1px]" />
                             </div>
                             <div className="text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1">
-                                Sponsored · <span>Verified Partner</span>
+                                Sponsored · <span>Advisory Partner</span>
                             </div>
                         </div>
                     </div>
@@ -367,7 +368,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                             </div>
                             <div>
                                 <div className="font-semibold text-xs hover:underline cursor-pointer">
-                                    gharsetu_realty
+                                    {getBrandExportSlug().replace(/-/g, "_")}
                                 </div>
                                 <div className="text-[10px] text-zinc-500 dark:text-zinc-400">
                                     Sponsored
@@ -397,7 +398,7 @@ export function AiAdStudio({ onCampaignCreated }: AiAdStudioProps) {
                     {/* Caption & Comments */}
                     <div className="p-3 text-xs leading-normal">
                         <div className="flex items-start gap-1">
-                            <span className="font-bold hover:underline cursor-pointer">gharsetu_realty</span>
+                            <span className="font-bold hover:underline cursor-pointer">{getBrandExportSlug().replace(/-/g, "_")}</span>
                             <span className="text-zinc-800 dark:text-zinc-200 whitespace-pre-line flex-1">
                                 {primaryText}
                             </span>

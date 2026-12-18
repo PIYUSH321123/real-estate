@@ -239,7 +239,7 @@ export default function WhatsAppBusinessHubPage() {
         return
       }
       handleSendMessage(
-        `Hello ${currentLead.name}! Based on your requirement for ${currentLead.bhk} in ${currentLead.locality}, here is our verified brochure:`,
+        `Hello ${currentLead.name}! Based on your requirement for ${currentLead.bhk} in ${currentLead.locality}, here is our property brochure:`,
         {
           title: prop.title,
           locality: prop.locality,
@@ -295,7 +295,7 @@ export default function WhatsAppBusinessHubPage() {
             </span>
           </div>
           <p className="text-sm text-[#5B6B65] mt-0.5">
-            Omnichannel live messaging, verified property card attachments, automated drip sequences, and CRM stage synchronization.
+            Omnichannel live messaging, property card attachments, drip sequences, and CRM stage synchronization.
           </p>
         </div>
 
@@ -606,7 +606,7 @@ export default function WhatsAppBusinessHubPage() {
                       {msg.attachmentType === "property" && msg.attachmentData && (
                         <div className="mb-2.5 p-3 rounded-xl bg-white border border-[#0F766E]/20 shadow-2xs space-y-1.5">
                           <div className="flex items-center justify-between text-[#0F766E] font-bold text-[10px] uppercase">
-                            <span>Verified Inventory Unit</span>
+                            <span>Property Unit</span>
                             <span className="bg-[#E6F4F1] px-1.5 py-0.2 rounded">RERA Active</span>
                           </div>
                           <div className="font-extrabold text-xs text-[#14211C]">

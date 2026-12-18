@@ -97,7 +97,7 @@ export default function AgentMiniWebsitePage() {
 
   const handleShareWhatsApp = () => {
     const text = encodeURIComponent(
-      `Hello! View my verified property portfolio at ${liveFullUrl}`
+      `Hello! View my property portfolio at ${liveFullUrl}`
     )
     window.open(`https://wa.me/?text=${text}`, "_blank")
   }
@@ -110,7 +110,7 @@ export default function AgentMiniWebsitePage() {
             Agent Mini-website
           </h1>
           <p className="text-sm text-[#5B6B65] mt-0.5">
-            Personal digital storefront for consultants to showcase verified listings and capture buyer inquiries.
+            Personal digital storefront for consultants to showcase active listings and capture buyer inquiries.
           </p>
         </div>
 
@@ -224,7 +224,7 @@ export default function AgentMiniWebsitePage() {
                   {headline || `${activeAgent.name || "Your"} · Real Estate Advisory`}
                 </h2>
                 <p className="text-xs text-[#5B6B65] mt-1">
-                  Personal verified listings showcase powered by your agency inventory.
+                  Personal listings showcase powered by your agency inventory.
                 </p>
               </div>
 

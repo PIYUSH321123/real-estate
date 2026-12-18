@@ -482,7 +482,7 @@ export default function LeadDetailPage() {
                 Customer Requirement &amp; Preferences
               </h2>
               <span className="text-[11px] font-semibold text-[#5B6B65]">
-                MahaRERA Verified Contact
+                Buyer Requirement Profile
               </span>
             </div>
 
@@ -803,12 +803,12 @@ export default function LeadDetailPage() {
             </div>
           </Card>
 
-          {/* 4. Verified Inventory Matches (PI-2 Matching Engine) */}
+          {/* 4. Property Matches (PI-2 Matching Engine) */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
             <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
               <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
                 <Home className="size-4 text-[#0F766E]" />
-                Verified Property Matches (PI-2)
+                Property Matches (PI-2)
               </h2>
               <span className="text-[11px] font-bold text-[#0F766E]">
                 {matchedPropertyResults.length} Units Matched
