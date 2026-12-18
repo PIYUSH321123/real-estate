@@ -99,7 +99,11 @@ export default function WhatsAppBusinessHubPage() {
     if (typeof window === "undefined") return
     const qs = new URLSearchParams(window.location.search)
     const leadIdParam = qs.get("leadId")
-    if (leadIdParam) setSelectedLeadIdOverride(leadIdParam)
+    if (!leadIdParam) return
+    const timer = window.setTimeout(() => {
+      setSelectedLeadIdOverride(leadIdParam)
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [])
   const selectedLeadId = selectedLeadIdOverride || leads[0]?.id || ""
   const setSelectedLeadId = setSelectedLeadIdOverride

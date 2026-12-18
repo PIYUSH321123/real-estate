@@ -93,11 +93,15 @@ export default function CallsHubPage() {
     const qs = new URLSearchParams(window.location.search)
     const phoneParam = qs.get("phone")
     const leadIdParam = qs.get("leadId")
-    if (phoneParam) setDialledNumber(phoneParam)
-    if (leadIdParam) {
-      const found = leads.find((l) => l.id === leadIdParam)
-      if (found) setSelectedLeadForCall(found)
-    }
+    if (!phoneParam && !leadIdParam) return
+    const timer = window.setTimeout(() => {
+      if (phoneParam) setDialledNumber(phoneParam)
+      if (leadIdParam) {
+        const found = leads.find((l) => l.id === leadIdParam)
+        if (found) setSelectedLeadForCall(found)
+      }
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [leads])
 
   // Active Call State

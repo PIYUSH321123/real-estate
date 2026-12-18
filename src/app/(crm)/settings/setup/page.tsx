@@ -39,8 +39,33 @@ export default function AdminSetupChecklistPage() {
   }, []);
 
   React.useEffect(() => {
-    void loadChecklist();
-  }, [loadChecklist]);
+    let cancelled = false;
+    fetch("/api/settings/setup-checklist", { cache: "no-store" })
+      .then(async (res) => {
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(payload.error || "Unable to load setup checklist.");
+        }
+        return payload as SetupChecklistReport;
+      })
+      .then((payload) => {
+        if (!cancelled) {
+          setReport(payload);
+          setError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Failed to fetch setup checklist.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="flex-1 p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">

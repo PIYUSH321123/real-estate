@@ -10,8 +10,8 @@ export default function PublicConsentCapturePage() {
   const params = useParams();
   const token = (Array.isArray(params.token) ? params.token[0] : params.token) || "";
 
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [loading, setLoading] = React.useState(Boolean(token));
+  const [error, setError] = React.useState<string | null>(token ? null : "Invalid consent link.");
   const [companyName, setCompanyName] = React.useState("");
   const [firstName, setFirstName] = React.useState("");
   const [channels, setChannels] = React.useState<Array<"call" | "whatsapp">>(["call", "whatsapp"]);
@@ -21,8 +21,6 @@ export default function PublicConsentCapturePage() {
 
   React.useEffect(() => {
     if (!token) {
-      setError("Invalid consent link.");
-      setLoading(false);
       return;
     }
     fetch(`/api/public/consent?token=${encodeURIComponent(token)}`)
