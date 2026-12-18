@@ -30,6 +30,7 @@ import { Lead } from "@/types/real-estate"
 import { crmStore as gharsetuStore } from "@/lib/store/crm-store"
 import { useActiveAgent } from "@/hooks/use-active-agent"
 import { toast } from "sonner"
+import { handleSmartCall, handleSmartWhatsApp } from "@/lib/utils/contact-actions"
 
 interface LeadSidePanelProps {
   lead: Lead | null
@@ -104,7 +105,13 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
               <div className="flex items-center gap-2.5 mt-4">
                 <Button
                   size="sm"
-                  onClick={() => window.open(`tel:${lead.mobile}`, "_self")}
+                  onClick={() =>
+                    handleSmartCall({
+                      phone: lead.mobile,
+                      leadId: lead.id,
+                      navigate: (path) => router.push(path),
+                    })
+                  }
                   className="flex-1 bg-[#F1F8F6] hover:bg-[#E3F2EF] text-[#0F766E] border border-[#CFE3DE] text-xs h-9 font-semibold"
                 >
                   <Phone className="size-3.5 mr-1.5" />
@@ -112,7 +119,13 @@ export function LeadSidePanel({ lead, open, onOpenChange }: LeadSidePanelProps) 
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => window.open(`https://wa.me/${lead.mobile.replace(/\D/g, "")}`, "_blank")}
+                  onClick={() =>
+                    handleSmartWhatsApp({
+                      phone: lead.mobile,
+                      leadId: lead.id,
+                      navigate: (path) => router.push(path),
+                    })
+                  }
                   className="flex-1 bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs h-9 font-semibold shadow-xs"
                 >
                   <MessageSquare className="size-3.5 mr-1.5" />

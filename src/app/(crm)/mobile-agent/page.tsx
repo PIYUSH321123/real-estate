@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
+import { handleSmartCall } from "@/lib/utils/contact-actions"
 import {
   ArrowLeft,
   Calendar,
@@ -28,6 +29,7 @@ import { useActiveAgent } from "@/hooks/use-active-agent"
 import { toast } from "sonner"
 
 export default function MobileAgentAppPage() {
+  const router = useRouter()
   const { leads, followUps, siteVisits } = useCrmStore()
   const activeAgent = useActiveAgent()
 
@@ -172,7 +174,14 @@ export default function MobileAgentAppPage() {
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"
-                          onClick={() => v.leadMobile && window.open(`tel:${v.leadMobile}`, "_self")}
+                          onClick={() =>
+                            v.leadMobile &&
+                            handleSmartCall({
+                              phone: v.leadMobile,
+                              leadId: v.leadId,
+                              navigate: (path) => router.push(path),
+                            })
+                          }
                           className="flex-1 bg-[#F6F7F5] hover:bg-[#EEF1EF] text-[#14211C] text-xs h-8 border border-[#E3E7E4]"
                         >
                           <Phone className="size-3.5 mr-1 text-[#0F766E]" />

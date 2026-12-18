@@ -1,22 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import Link from "next/link"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { handleSmartCall } from "@/lib/utils/contact-actions"
 import {
   Activity as ActivityIcon,
-  ArrowRight,
-  BadgeCheck,
-  Building2,
+  AlertCircle,
   CalendarCheck,
-  CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   Eye,
   FileCheck2,
   FileText,
   Filter,
-  History,
-  Layers,
+  Info,
   Lock,
   MessageSquare,
   PhoneCall,
@@ -24,17 +23,16 @@ import {
   RefreshCw,
   Search,
   Shield,
-  ShieldCheck,
-  Sparkles,
   TrendingUp,
   User,
-  Users,
   X,
 } from "lucide-react"
+import { toast } from "sonner"
 
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
@@ -43,7 +41,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog"
 import {
   Select,
@@ -52,121 +49,367 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { useCrmStore } from "@/hooks/use-crm-store"
-import { useActiveAgent, useAgentList } from "@/hooks/use-active-agent"
-import { Activity, AuditLog, Lead } from "@/types/real-estate"
-import { toast } from "sonner"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  ACTIVITY_KPI_TOOLTIPS,
+  LOGGABLE_ACTIVITY_TYPES,
+  LoggableActivityType,
+} from "@/lib/services/activity-audit"
 
-export default function ActivityManagementPage() {
-  const { activities, auditLogs, leads, store } = useCrmStore()
-  const activeAgent = useActiveAgent()
-  const agents = useAgentList()
+interface TimelineActivityRow {
+  id: string
+  leadId: string
+  type: string
+  title: string
+  description: string
+  operator: string
+  createdAt: string
+  lead: {
+    id: string
+    name: string
+    locality: string
+    status: string
+    budgetDisplay: string
+    phoneDisplay: string
+    canDialDirectly: boolean
+  }
+}
 
-  // State
-  const [activeTab, setActiveTab] = React.useState<"stream" | "audit">("stream")
-  const [typeFilter, setTypeFilter] = React.useState<string>("all")
-  const [agentFilter, setAgentFilter] = React.useState<string>("all")
-  const [searchQuery, setSearchQuery] = React.useState<string>("")
+interface SystemAuditRow {
+  id: string
+  entityType: string
+  entityId: string
+  action: string
+  actorName: string
+  actorRole: string
+  changes: Record<string, unknown> | null
+  createdAt: string
+}
 
-  // Log activity modal state
+interface LeadOption {
+  id: string
+  name: string
+  bhk: string
+  locality: string
+  status: string
+}
+
+interface AgentOption {
+  id: string
+  name: string
+  role: string
+}
+
+interface ActivityAuditPayload {
+  tab: "stream" | "audit"
+  stats: {
+    callsCount: number
+    whatsappCount: number
+    visitsCount: number
+    stageChangesCount: number
+    totalStreamInScope: number
+    totalActivitiesMatched: number
+    totalAuditMatched: number
+  }
+  activities: TimelineActivityRow[]
+  auditLogs: SystemAuditRow[]
+  nextCursor: string | null
+  leads: LeadOption[]
+  agents: AgentOption[]
+  viewer: {
+    role: string
+    isAdmin: boolean
+    canViewAllLeads: boolean
+    canViewFullPhone: boolean
+    canExport: boolean
+    canLogActivity: boolean
+  }
+}
+
+function getLocalDatetimeMax(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(
+    now.getHours()
+  )}:${pad(now.getMinutes())}`
+}
+
+function ActivityManagementInner() {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const activeTab = searchParams.get("tab") === "audit" ? "audit" : "stream"
+  const typeParam = searchParams.get("type") || "all"
+  const agentParam = searchParams.get("agent") || "all"
+  const leadIdParam = searchParams.get("leadId") || "all"
+  const fromParam = searchParams.get("from") || ""
+  const toParam = searchParams.get("to") || ""
+  const qParam = searchParams.get("q") || ""
+
+  const [searchInput, setSearchInput] = React.useState(qParam)
+  const [payload, setPayload] = React.useState<ActivityAuditPayload | null>(null)
+  const [streamItems, setStreamItems] = React.useState<TimelineActivityRow[]>([])
+  const [auditItems, setAuditItems] = React.useState<SystemAuditRow[]>([])
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null)
+  const [isLoading, setIsLoading] = React.useState(true)
+  const [isLoadingMore, setIsLoadingMore] = React.useState(false)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [reloadNonce, setReloadNonce] = React.useState(0)
+
+  // Log Activity modal
   const [logModalOpen, setLogModalOpen] = React.useState(false)
-  const [selectedLeadId, setSelectedLeadId] = React.useState<string>("")
-  const [newType, setNewType] = React.useState<Activity["type"]>("call")
+  const [selectedLeadId, setSelectedLeadId] = React.useState("")
+  const [newType, setNewType] = React.useState<LoggableActivityType>("call")
   const [newTitle, setNewTitle] = React.useState("")
   const [newDescription, setNewDescription] = React.useState("")
-  const [newAgent, setNewAgent] = React.useState(activeAgent.name || "")
+  const [occurredAtLocal, setOccurredAtLocal] = React.useState<string>("")
+  const [isSavingActivity, setIsSavingActivity] = React.useState(false)
 
-  // Lead lookup map
-  const leadMap = React.useMemo(() => {
-    const map = new Map<string, Lead>()
-    leads.forEach((l) => {
-      if (l && l.id) map.set(l.id, l)
-    })
-    return map
-  }, [leads])
+  // Export CSV modal (Admin only, masked phones default)
+  const [exportModalOpen, setExportModalOpen] = React.useState(false)
+  const [includeFullPhones, setIncludeFullPhones] = React.useState(false)
+  const [confirmUnmasked, setConfirmUnmasked] = React.useState(false)
+  const [isExporting, setIsExporting] = React.useState(false)
 
-  // Filtered activities
-  const filteredActivities = React.useMemo(() => {
-    return (activities || []).filter((act) => {
-      // Type filter
-      if (typeFilter !== "all" && act.type !== typeFilter) {
-        return false
-      }
-      // Agent filter
-      if (agentFilter !== "all") {
-        const agentName = act.createdByName || act.operator || ""
-        if (agentName.toLowerCase() !== agentFilter.toLowerCase()) {
-          return false
+  const updateUrlParams = React.useCallback(
+    (updates: Record<string, string | null>) => {
+      const next = new URLSearchParams(searchParams.toString())
+      for (const [k, v] of Object.entries(updates)) {
+        if (!v || v === "all" || (k === "tab" && v === "stream")) {
+          next.delete(k)
+        } else {
+          next.set(k, v)
         }
       }
-      // Search query
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase()
-        const lead = act.leadId ? leadMap.get(act.leadId) : undefined
-        const leadName = lead ? lead.name.toLowerCase() : ""
-        const leadPhone = lead ? lead.mobile : ""
-        const titleMatch = (act.title || "").toLowerCase().includes(query)
-        const descMatch = (act.description || "").toLowerCase().includes(query)
-        const operatorMatch = (act.createdByName || act.operator || "").toLowerCase().includes(query)
-        if (!leadName.includes(query) && !leadPhone.includes(query) && !titleMatch && !descMatch && !operatorMatch) {
-          return false
-        }
+      const qs = next.toString()
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+    },
+    [pathname, router, searchParams]
+  )
+
+  React.useEffect(() => {
+    const timer = setTimeout(() => {
+      if (searchInput !== qParam) {
+        updateUrlParams({ q: searchInput.trim() || null })
       }
-      return true
-    })
-  }, [activities, typeFilter, agentFilter, searchQuery, leadMap])
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [qParam, searchInput, updateUrlParams])
 
-  // Filtered audit logs
-  const filteredAuditLogs = React.useMemo(() => {
-    return (auditLogs || []).filter((log) => {
-      if (agentFilter !== "all") {
-        if (log.actorName.toLowerCase() !== agentFilter.toLowerCase()) {
-          return false
-        }
-      }
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase()
-        const actorMatch = log.actorName.toLowerCase().includes(query)
-        const entityMatch = log.entityType.toLowerCase().includes(query)
-        const actionMatch = log.action.toLowerCase().includes(query)
-        if (!actorMatch && !entityMatch && !actionMatch) {
-          return false
-        }
-      }
-      return true
-    })
-  }, [auditLogs, agentFilter, searchQuery])
+  const buildQueryString = React.useCallback(
+    (cursor?: string | null) => {
+      const qs = new URLSearchParams()
+      qs.set("tab", activeTab)
+      if (typeParam !== "all") qs.set("type", typeParam)
+      if (agentParam !== "all") qs.set("agent", agentParam)
+      if (leadIdParam !== "all") qs.set("leadId", leadIdParam)
+      if (fromParam) qs.set("from", fromParam)
+      if (toParam) qs.set("to", toParam)
+      if (qParam) qs.set("q", qParam)
+      if (cursor) qs.set("cursor", cursor)
+      qs.set("limit", "25")
+      return qs.toString()
+    },
+    [activeTab, agentParam, fromParam, leadIdParam, qParam, toParam, typeParam]
+  )
 
-  // Activity stats
-  const callsCount = (activities || []).filter((a) => a.type === "call").length
-  const whatsappCount = (activities || []).filter((a) => a.type === "whatsapp").length
-  const visitsCount = (activities || []).filter((a) => a.type === "site_visit").length
-  const stageChangesCount = (activities || []).filter((a) => a.type === "stage_change").length
+  React.useEffect(() => {
+    let active = true
+    const qs = buildQueryString(null)
+    fetch(`/api/activity-audit?${qs}`, { cache: "no-store" })
+      .then(async (res) => {
+        const json = await res.json()
+        if (!res.ok) throw new Error(json?.error || "Failed to load activity feed")
+        return json as ActivityAuditPayload
+      })
+      .then((json) => {
+        if (!active) return
+        setPayload(json)
+        setStreamItems(json.activities)
+        setAuditItems(json.auditLogs)
+        setNextCursor(json.nextCursor)
+        setLoadError(null)
+      })
+      .catch((err) => {
+        if (!active) return
+        setLoadError(err instanceof Error ? err.message : "Failed to load activity feed")
+      })
+      .finally(() => {
+        if (!active) return
+        setIsLoading(false)
+      })
 
-  const [nowMs] = React.useState(() => Date.now())
+    return () => {
+      active = false
+    }
+  }, [buildQueryString, reloadNonce])
 
-  // Quick format helper
-  const formatTime = (isoString?: string) => {
-    if (!isoString) return "Just now"
+  const triggerReload = () => {
+    setIsLoading(true)
+    setReloadNonce((n) => n + 1)
+  }
+
+  const handleResetAllFilters = () => {
+    setSearchInput("")
+    const keepTab = activeTab === "audit" ? "?tab=audit" : ""
+    router.replace(`${pathname}${keepTab}`, { scroll: false })
+  }
+
+  const handleLoadMore = async () => {
+    if (!nextCursor || isLoadingMore) return
+    setIsLoadingMore(true)
     try {
-      const d = new Date(isoString)
-      const diffMs = nowMs - d.getTime()
-      const diffMins = Math.floor(diffMs / (1000 * 60))
-      const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-      const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-      if (diffMins < 1) return "Just now"
-      if (diffMins < 60) return `${diffMins}m ago`
-      if (diffHours < 24) return `${diffHours}h ago`
-      if (diffDays === 1) return "Yesterday"
-      return d.toLocaleDateString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
-    } catch {
-      return "Recently"
+      const qs = buildQueryString(nextCursor)
+      const res = await fetch(`/api/activity-audit?${qs}`, { cache: "no-store" })
+      const json = (await res.json()) as ActivityAuditPayload & { error?: string }
+      if (!res.ok) throw new Error(json.error || "Failed to load more records")
+      if (activeTab === "stream") {
+        setStreamItems((prev) => [...prev, ...json.activities])
+      } else {
+        setAuditItems((prev) => [...prev, ...json.auditLogs])
+      }
+      setNextCursor(json.nextCursor)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not load more rows")
+    } finally {
+      setIsLoadingMore(false)
     }
   }
 
-  // Activity Icon & Badge styling
-  const getActivityBadge = (type: Activity["type"]) => {
+  const openLogActivityModal = () => {
+    setSelectedLeadId(leadIdParam !== "all" ? leadIdParam : "")
+    setNewType("call")
+    setNewTitle("")
+    setNewDescription("")
+    setOccurredAtLocal(getLocalDatetimeMax())
+    setLogModalOpen(true)
+  }
+
+  const handleLogActivitySubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedLeadId) {
+      toast.error("Select a CRM lead.")
+      return
+    }
+    if (newTitle.trim().length < 2) {
+      toast.error("Title must be at least 2 characters.")
+      return
+    }
+    if (newDescription.trim().length < 2 || newDescription.trim().length > 1000) {
+      toast.error("Notes must be between 2 and 1000 characters.")
+      return
+    }
+    if (occurredAtLocal) {
+      const dt = new Date(occurredAtLocal)
+      if (Number.isNaN(dt.getTime()) || dt.getTime() > Date.now() + 2 * 60 * 1000) {
+        toast.error("Activity date/time cannot be in the future.")
+        return
+      }
+    }
+
+    setIsSavingActivity(true)
+    try {
+      const occurredIso = occurredAtLocal
+        ? new Date(occurredAtLocal).toISOString()
+        : undefined
+      const res = await fetch("/api/activity-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: selectedLeadId,
+          type: newType,
+          title: newTitle.trim(),
+          description: newDescription.trim(),
+          occurredAt: occurredIso,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json?.error || "Failed to log activity")
+      setLogModalOpen(false)
+      toast.success("Activity logged & written to AuditLog")
+      triggerReload()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save activity")
+    } finally {
+      setIsSavingActivity(false)
+    }
+  }
+
+  const handleExportCsvSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (includeFullPhones && !confirmUnmasked) {
+      toast.error("Confirm that you authorize exporting unmasked phone numbers.")
+      return
+    }
+    setIsExporting(true)
+    try {
+      const res = await fetch("/api/activity-audit/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: fromParam || undefined,
+          to: toParam || undefined,
+          agent: agentParam !== "all" ? agentParam : undefined,
+          includeFullPhones,
+          confirmUnmasked,
+        }),
+      })
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}))
+        throw new Error(errJson?.error || "Export failed")
+      }
+      const csvText = await res.text()
+      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      const disp = res.headers.get("Content-Disposition") || ""
+      const match = disp.match(/filename="([^"]+)"/)
+      link.download = match ? match[1] : `audit-log-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      setExportModalOpen(false)
+      toast.success("Audit CSV exported & logged to AuditLog")
+      triggerReload()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Export failed")
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const stats = payload?.stats ?? {
+    callsCount: 0,
+    whatsappCount: 0,
+    visitsCount: 0,
+    stageChangesCount: 0,
+    totalStreamInScope: 0,
+    totalActivitiesMatched: 0,
+    totalAuditMatched: 0,
+  }
+  const leads = payload?.leads ?? []
+  const agents = payload?.agents ?? []
+  const viewer = payload?.viewer ?? {
+    role: "",
+    isAdmin: false,
+    canViewAllLeads: false,
+    canViewFullPhone: false,
+    canExport: false,
+    canLogActivity: false,
+  }
+
+  const hasZeroRangeData = stats.totalStreamInScope === 0
+
+  const getActivityBadge = (type: string) => {
     switch (type) {
       case "call":
         return {
@@ -216,640 +459,814 @@ export default function ActivityManagementPage() {
           icon: ActivityIcon,
           bg: "bg-gray-50 text-gray-700 border-gray-200",
           iconBg: "bg-gray-600 text-white",
-          label: "General Activity",
+          label: type,
         }
     }
   }
 
-  // Handle Log Activity
-  const handleLogActivity = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newTitle.trim()) {
-      toast.error("Please enter an activity title")
-      return
-    }
-
-    const lead = selectedLeadId ? leadMap.get(selectedLeadId) : undefined
-
-    store.addActivity({
-      leadId: selectedLeadId || (leads[0]?.id || "lead-1"),
-      type: newType,
-      title: newTitle.trim(),
-      description: newDescription.trim() || `Recorded by ${newAgent} via Activity Management console.`,
-      createdByName: newAgent,
-    })
-
-    toast.success("Activity Recorded Successfully", {
-      description: `${newTitle} logged for ${lead ? lead.name : "client"} by ${newAgent}.`,
-    })
-
-    setNewTitle("")
-    setNewDescription("")
-    setSelectedLeadId("")
-    setLogModalOpen(false)
-  }
-
-  // Handle Export Audit Log CSV
-  const handleExportAuditCSV = () => {
-    const rows = [
-      ["Audit ID", "Timestamp", "Entity Type", "Entity ID", "Action", "Actor Name", "Actor Role", "Changes"],
-      ...(auditLogs || []).map((l) => [
-        l.id,
-        l.createdAt,
-        l.entityType,
-        l.entityId,
-        l.action,
-        l.actorName,
-        l.actorRole,
-        JSON.stringify(l.changes || {}),
-      ]),
-    ]
-
-    const csvContent = "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n")
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement("a")
-    link.setAttribute("href", encodedUri)
-    link.setAttribute("download", `gharsetu-maharera-audit-log-${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-
-    toast.success("MahaRERA Audit Log Exported", {
-      description: "Encrypted CSV audit export downloaded successfully.",
-    })
-  }
-
   return (
-    <div className="flex-1 p-4 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">
-      {/* Top Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#E3F2EF] text-[#0F766E] border border-[#CFE3DE]">
-              <ShieldCheck className="size-3.5" />
-              MahaRERA &amp; DPDP Compliant
-            </span>
-            <span className="text-xs text-[#5B6B65]">· Immutable SHA-256 Log Hash</span>
+    <TooltipProvider>
+      <div className="flex-1 p-4 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">
+        {/* Top Header */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <div className="flex items-center gap-2 mb-1 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#E3F2EF] text-[#0F766E] border border-[#CFE3DE]">
+                <Lock className="size-3.5" />
+                Append-only activity log
+              </span>
+              <span className="text-xs text-[#5B6B65]">· PostgreSQL Event Trail</span>
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
+              Activity Stream &amp; Audit Trail
+            </h1>
+            <p className="text-sm text-[#5B6B65] mt-0.5">
+              Server-filtered client interactions and append-only system event logs scoped by tenant &amp; role.
+            </p>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C]">
-            Activity Stream &amp; Audit Trail
-          </h1>
-          <p className="text-sm text-[#5B6B65] mt-0.5">
-            Real-time chronological timeline of client interactions, stage transitions, site visits, and regulatory logs.
-          </p>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {viewer.canExport && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isExporting || isLoading}
+                onClick={() => {
+                  setIncludeFullPhones(false)
+                  setConfirmUnmasked(false)
+                  setExportModalOpen(true)
+                }}
+                className="bg-white text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] font-semibold text-xs h-9 px-3 flex items-center gap-2 shadow-xs cursor-pointer"
+              >
+                <Download className="size-3.5" />
+                <span>Export Audit CSV</span>
+              </Button>
+            )}
+
+            {viewer.canLogActivity && (
+              <Button
+                type="button"
+                onClick={openLogActivityModal}
+                className="bg-[#0F766E] hover:bg-[#0D655E] text-white font-semibold text-xs h-9 px-3.5 flex items-center gap-2 shadow-sm cursor-pointer"
+              >
+                <Plus className="size-4" />
+                <span>Log Activity</span>
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
-          <Button
-            variant="outline"
-            onClick={handleExportAuditCSV}
-            className="bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] font-semibold text-xs h-9 px-3 flex items-center gap-2 shadow-xs cursor-pointer"
-          >
-            <Download className="size-3.5" />
-            <span>Export Audit CSV</span>
-          </Button>
+        {loadError && (
+          <Card className="p-4 bg-[#FEF2F2] border border-[#FECACA] rounded-xl flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs text-[#991B1B]">
+              <AlertCircle className="size-4" />
+              <span>{loadError}</span>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={triggerReload}
+              className="bg-white text-[#991B1B] border border-[#FCA5A5] text-xs h-8"
+            >
+              <RefreshCw className="size-3.5 mr-1" />
+              Retry
+            </Button>
+          </Card>
+        )}
 
-          {/* Log Activity Dialog */}
-          <Dialog open={logModalOpen} onOpenChange={setLogModalOpen}>
-            <DialogTrigger asChild>
-              <Button className="bg-[#0F766E] hover:bg-[#0D655E] text-white font-semibold text-xs h-9 px-3.5 flex items-center gap-2 shadow-sm cursor-pointer">
-                <Plus className="size-4" />
-                <span>+ Log Activity</span>
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-md bg-white border border-[#CCD4CE] text-[#14211C] p-6 rounded-xl">
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold text-[#14211C] flex items-center gap-2">
-                  <ActivityIcon className="size-5 text-[#0F766E]" />
-                  Log Client Activity
-                </DialogTitle>
-                <DialogDescription className="text-xs text-[#5B6B65]">
-                  Record a call, WhatsApp interaction, site visit, or client note into the live CRM timeline.
-                </DialogDescription>
-              </DialogHeader>
+        {/* KPI Overview Strip with Date-Range Scoped Real Counts & Tooltips */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
+            <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
+              <div className="flex items-center gap-1">
+                <span>Calls Logged</span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button type="button" className="cursor-pointer">
+                      <Info className="size-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs text-[11px]">
+                    {ACTIVITY_KPI_TOOLTIPS.CALLS}
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <PhoneCall className="size-4 text-blue-600" />
+            </div>
+            <div className="text-2xl font-bold text-[#14211C] mt-1.5">
+              {isLoading ? "…" : hasZeroRangeData ? "—" : stats.callsCount}
+            </div>
+            <div className="text-[11px] text-[#5B6B65] mt-0.5">
+              {hasZeroRangeData ? "No activity in selected range" : "Call records in scope"}
+            </div>
+          </Card>
 
-              <form onSubmit={handleLogActivity} className="space-y-4 py-2">
+          <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
+            <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
+              <div className="flex items-center gap-1">
+                <span>WhatsApp Logged</span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button type="button" className="cursor-pointer">
+                      <Info className="size-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs text-[11px]">
+                    {ACTIVITY_KPI_TOOLTIPS.WHATSAPP}
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <MessageSquare className="size-4 text-emerald-600" />
+            </div>
+            <div className="text-2xl font-bold text-[#14211C] mt-1.5">
+              {isLoading ? "…" : hasZeroRangeData ? "—" : stats.whatsappCount}
+            </div>
+            <div className="text-[11px] text-[#5B6B65] mt-0.5">
+              {hasZeroRangeData ? "No activity in selected range" : "WhatsApp items in scope"}
+            </div>
+          </Card>
+
+          <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
+            <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
+              <div className="flex items-center gap-1">
+                <span>Site Visits Logged</span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button type="button" className="cursor-pointer">
+                      <Info className="size-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs text-[11px]">
+                    {ACTIVITY_KPI_TOOLTIPS.SITE_VISITS}
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <CalendarCheck className="size-4 text-amber-600" />
+            </div>
+            <div className="text-2xl font-bold text-[#14211C] mt-1.5">
+              {isLoading ? "…" : hasZeroRangeData ? "—" : stats.visitsCount}
+            </div>
+            <div className="text-[11px] text-[#5B6B65] mt-0.5">
+              {hasZeroRangeData ? "No activity in selected range" : "Site visit entries in scope"}
+            </div>
+          </Card>
+
+          <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
+            <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
+              <div className="flex items-center gap-1">
+                <span>Stage Transitions</span>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button type="button" className="cursor-pointer">
+                      <Info className="size-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-xs text-[11px]">
+                    {ACTIVITY_KPI_TOOLTIPS.STAGE_CHANGES}
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <TrendingUp className="size-4 text-[#0F766E]" />
+            </div>
+            <div className="text-2xl font-bold text-[#14211C] mt-1.5">
+              {isLoading ? "…" : hasZeroRangeData ? "—" : stats.stageChangesCount}
+            </div>
+            <div className="text-[11px] text-[#5B6B65] mt-0.5">
+              {hasZeroRangeData ? "No activity in selected range" : "Pipeline moves in scope"}
+            </div>
+          </Card>
+        </div>
+
+        {/* Tabs & Server-Side Filter Controls */}
+        <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs space-y-4">
+          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-[#EEF1EF] pb-3">
+            <div className="flex items-center gap-1.5 bg-[#EEF1EF] p-1 rounded-lg flex-wrap">
+              <button
+                type="button"
+                onClick={() => updateUrlParams({ tab: "stream" })}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+                  activeTab === "stream"
+                    ? "bg-white text-[#14211C] shadow-xs"
+                    : "text-[#5B6B65] hover:text-[#14211C]"
+                }`}
+              >
+                <ActivityIcon className="size-3.5 text-[#0F766E]" />
+                <span>Live Activity Timeline</span>
+                <span className="text-[10px] bg-[#E3F2EF] text-[#0F766E] px-1.5 py-0.2 rounded-full font-bold">
+                  {stats.totalActivitiesMatched}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => updateUrlParams({ tab: "audit" })}
+                className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+                  activeTab === "audit"
+                    ? "bg-white text-[#14211C] shadow-xs"
+                    : "text-[#5B6B65] hover:text-[#14211C]"
+                }`}
+              >
+                <Shield className="size-3.5 text-[#0F766E]" />
+                <span>System Event &amp; Audit Log</span>
+                <span className="text-[10px] bg-[#E3F2EF] text-[#0F766E] px-1.5 py-0.2 rounded-full font-bold">
+                  {stats.totalAuditMatched}
+                </span>
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <div className="relative w-full md:w-80">
+              <Search className="size-3.5 text-[#5B6B65] absolute left-3 top-2.5" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  activeTab === "stream"
+                    ? "Search lead, phone, notes, actor..."
+                    : "Search entity, action, actor..."
+                }
+                className="pl-8 text-xs h-8 bg-[#F6F7F5] border-[#CCD4CE]"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput("")}
+                  className="absolute right-2.5 top-2 text-[#5B6B65] hover:text-[#14211C] cursor-pointer"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Filter Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTab === "stream" && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[#5B6B65] font-medium mr-1 flex items-center gap-1">
+                    <Filter className="size-3" /> Type:
+                  </span>
+                  {[
+                    { id: "all", label: "All" },
+                    { id: "call", label: "Calls" },
+                    { id: "whatsapp", label: "WhatsApp" },
+                    { id: "site_visit", label: "Site Visits" },
+                    { id: "stage_change", label: "Stage Changes" },
+                    { id: "note", label: "Notes" },
+                  ].map((pill) => (
+                    <button
+                      type="button"
+                      key={pill.id}
+                      onClick={() => updateUrlParams({ type: pill.id })}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        typeParam === pill.id
+                          ? "bg-[#0F766E] text-white font-semibold"
+                          : "bg-[#F1F3F2] text-[#475569] hover:bg-[#E3E7E4]"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeTab === "audit" && (
+                <div className="flex items-center gap-2 text-[#5B6B65]">
+                  <span>
+                    Shows workspace CRUD, verification, and export events. For TRAI consents, DND &amp; calling window logs:
+                  </span>
+                  <Link
+                    href="/compliance"
+                    className="inline-flex items-center gap-1 text-[#0F766E] font-bold hover:underline"
+                  >
+                    Compliance Center
+                    <ExternalLink className="size-3" />
+                  </Link>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Date Range */}
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="date"
+                  value={fromParam}
+                  onChange={(e) => updateUrlParams({ from: e.target.value || null })}
+                  className="h-8 text-xs w-36 bg-white border-[#CCD4CE]"
+                  aria-label="From date"
+                />
+                <span className="text-[#5B6B65]">to</span>
+                <Input
+                  type="date"
+                  value={toParam}
+                  onChange={(e) => updateUrlParams({ to: e.target.value || null })}
+                  className="h-8 text-xs w-36 bg-white border-[#CCD4CE]"
+                  aria-label="To date"
+                />
+              </div>
+
+              {/* Lead Filter */}
+              <Select
+                value={leadIdParam}
+                onValueChange={(v) => updateUrlParams({ leadId: v })}
+              >
+                <SelectTrigger className="h-8 text-xs w-40 bg-white border-[#CCD4CE]">
+                  <SelectValue placeholder="All Leads">
+                    {leadIdParam === "all"
+                      ? "All Leads"
+                      : leads.find((l) => l.id === leadIdParam)?.name || "Lead"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent className="max-h-56">
+                  <SelectItem value="all">All Leads</SelectItem>
+                  {leads.map((l) => (
+                    <SelectItem key={l.id} value={l.id}>
+                      {l.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {/* Agent Filter (Admin/Manager only) */}
+              {viewer.canViewAllLeads && (
+                <Select
+                  value={agentParam}
+                  onValueChange={(v) => updateUrlParams({ agent: v })}
+                >
+                  <SelectTrigger className="h-8 text-xs w-40 bg-white border-[#CCD4CE]">
+                    <SelectValue placeholder="All Agents">
+                      {agentParam === "all" ? "All Agents" : agentParam}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Agents</SelectItem>
+                    {agents.map((ag) => (
+                      <SelectItem key={ag.id} value={ag.name}>
+                        {ag.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+
+              {(typeParam !== "all" ||
+                agentParam !== "all" ||
+                leadIdParam !== "all" ||
+                fromParam ||
+                toParam ||
+                qParam) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleResetAllFilters}
+                  className="h-8 text-xs text-[#0F766E] cursor-pointer"
+                >
+                  Reset
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        {/* Main Content Area */}
+        {isLoading ? (
+          <Card className="p-6 space-y-3 bg-white border border-[#E3E7E4] rounded-xl">
+            <Skeleton className="h-16 w-full rounded-lg" />
+            <Skeleton className="h-16 w-full rounded-lg" />
+            <Skeleton className="h-16 w-full rounded-lg" />
+          </Card>
+        ) : activeTab === "stream" ? (
+          <div className="space-y-4">
+            {streamItems.length === 0 ? (
+              <Card className="p-12 text-center bg-white border border-[#E3E7E4] rounded-xl">
+                <ActivityIcon className="size-10 text-[#A7D7CD] mx-auto mb-2" />
+                <div className="text-base font-bold text-[#14211C]">
+                  No activities match your filters
+                </div>
+                <p className="text-xs text-[#5B6B65] mt-1 max-w-sm mx-auto">
+                  Reset your active filters or log a new interaction using &quot;Log Activity&quot;.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleResetAllFilters}
+                  className="mt-4 bg-white text-[#14211C] border border-[#CCD4CE] text-xs h-8 cursor-pointer"
+                >
+                  Reset All Filters
+                </Button>
+              </Card>
+            ) : (
+              <>
+                <div className="relative pl-6 sm:pl-8 space-y-4 before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[2px] before:bg-[#E3E7E4]">
+                  {streamItems.map((act) => {
+                    const badge = getActivityBadge(act.type)
+                    const IconComponent = badge.icon
+
+                    return (
+                      <div key={act.id} className="relative">
+                        <div
+                          className={`absolute -left-6 sm:-left-8 top-3.5 size-6 rounded-full flex items-center justify-center ring-4 ring-[#F6F7F5] shadow-xs ${badge.iconBg}`}
+                        >
+                          <IconComponent className="size-3 text-white" />
+                        </div>
+
+                        <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
+                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                            <div className="flex items-center flex-wrap gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${badge.bg}`}
+                              >
+                                {badge.label}
+                              </span>
+                              <span className="font-bold text-sm text-[#14211C]">
+                                {act.title}
+                              </span>
+                              <span className="text-xs text-[#0F766E] font-medium bg-[#E3F2EF] px-2 py-0.5 rounded">
+                                {act.lead.name}
+                                {act.lead.locality ? ` · ${act.lead.locality}` : ""}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 text-xs text-[#5B6B65]">
+                              <span className="inline-flex items-center gap-1 font-medium text-[#14211C]">
+                                <User className="size-3 text-[#0F766E]" />
+                                {act.operator}
+                              </span>
+                              <span>·</span>
+                              <span className="flex items-center gap-1">
+                                <Clock className="size-3" />
+                                {new Date(act.createdAt).toLocaleString("en-IN", {
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-[#475569] mt-2 leading-relaxed">
+                            {act.description}
+                          </p>
+
+                          <div className="mt-3 pt-2.5 border-t border-[#F1F3F2] flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-3 text-[11px] text-[#5B6B65]">
+                              <span>
+                                Lead Stage: <strong>{act.lead.status}</strong>
+                              </span>
+                              {act.lead.phoneDisplay && (
+                                <span>
+                                  Contact: <strong>{act.lead.phoneDisplay}</strong>
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {act.lead.canDialDirectly && act.lead.phoneDisplay && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSmartCall({
+                                      phone: act.lead!.phoneDisplay,
+                                      leadId: act.lead!.id,
+                                      navigate: (path) => router.push(path),
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#EFF6FF] text-[#1E40AF] hover:bg-[#DBEAFE] font-semibold text-[11px] cursor-pointer"
+                                >
+                                  <PhoneCall className="size-3 text-blue-600" />
+                                  Call
+                                </button>
+                              )}
+                              <Link
+                                href={`/leads/${act.lead.id}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#F6F7F5] text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] font-semibold text-[11px]"
+                              >
+                                <Eye className="size-3 text-[#0F766E]" />
+                                View Lead
+                              </Link>
+                            </div>
+                          </div>
+                        </Card>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {nextCursor && (
+                  <div className="flex justify-center pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isLoadingMore}
+                      onClick={() => void handleLoadMore()}
+                      className="text-xs h-9 px-5 bg-white border-[#CCD4CE] cursor-pointer"
+                    >
+                      {isLoadingMore ? "Loading..." : "Load Older Activities"}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <Card className="bg-white border border-[#E3E7E4] rounded-xl shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-[#EEF1EF] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                 <div>
-                  <label className="text-xs font-semibold text-[#14211C] mb-1 block">Target Lead / Client</label>
-                  <Select value={selectedLeadId} onValueChange={setSelectedLeadId}>
-                    <SelectTrigger className="w-full h-9 text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                      <SelectValue placeholder="Select lead" />
+                  <h4 className="font-bold text-sm text-[#14211C]">
+                    System Event &amp; Audit Log (Append-Only)
+                  </h4>
+                  <p className="text-xs text-[#5B6B65]">
+                    PostgreSQL audit entries written on mutations, verifications, assignments, and exports (application code performs inserts only; no hash-chain column implemented).
+                  </p>
+                </div>
+                <span className="text-xs text-[#5B6B65] font-medium shrink-0">
+                  Loaded {auditItems.length} of {stats.totalAuditMatched}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#F8FAF9] text-[#5B6B65] border-b border-[#E3E7E4]">
+                      <th className="py-3 px-4 font-semibold">Timestamp</th>
+                      <th className="py-3 px-4 font-semibold">Entity</th>
+                      <th className="py-3 px-4 font-semibold">Action</th>
+                      <th className="py-3 px-4 font-semibold">Operator &amp; Role</th>
+                      <th className="py-3 px-4 font-semibold">Changes</th>
+                      <th className="py-3 px-4 font-semibold text-right">Event Ref</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF1EF]">
+                    {auditItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-xs text-[#5B6B65]">
+                          No audit log events match your current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      auditItems.map((log) => (
+                        <tr key={log.id} className="hover:bg-[#F9FAF9]">
+                          <td className="py-3 px-4 font-medium text-[#14211C] whitespace-nowrap">
+                            {new Date(log.createdAt).toLocaleString("en-IN", {
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-semibold text-[#14211C]">{log.entityType}</span>
+                            <div className="text-[10px] text-[#5B6B65] font-mono">
+                              {log.entityId.slice(0, 14)}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#E6F4F1] text-[#0F766E]">
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-[#14211C]">{log.actorName}</div>
+                            <div className="text-[10px] text-[#5B6B65]">{log.actorRole}</div>
+                          </td>
+                          <td className="py-3 px-4 max-w-xs text-[11px] text-[#475569] truncate">
+                            {log.changes ? JSON.stringify(log.changes) : "—"}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] bg-[#EEF1EF] text-[#475569] px-2 py-0.5 rounded">
+                              {log.id.slice(-10)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {nextCursor && (
+                <div className="p-3 border-t border-[#EEF1EF] flex justify-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isLoadingMore}
+                    onClick={() => void handleLoadMore()}
+                    className="text-xs h-8 px-4 cursor-pointer"
+                  >
+                    {isLoadingMore ? "Loading..." : "Load More Audit Rows"}
+                  </Button>
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {/* Log Activity Dialog */}
+        <Dialog open={logModalOpen} onOpenChange={setLogModalOpen}>
+          <DialogContent className="max-w-md bg-white border border-[#CCD4CE] p-6 rounded-xl">
+            <DialogHeader>
+              <DialogTitle className="text-lg font-bold text-[#14211C] flex items-center gap-2">
+                <ActivityIcon className="size-5 text-[#0F766E]" />
+                Log Client Activity
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#5B6B65]">
+                Persists to LeadActivity and writes an AuditLog entry. Future timestamps are rejected.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleLogActivitySubmit} className="space-y-4 py-2 text-xs">
+              <div>
+                <Label className="text-xs font-semibold mb-1 block">Target Lead</Label>
+                <Select value={selectedLeadId} onValueChange={setSelectedLeadId}>
+                  <SelectTrigger className="w-full h-9 text-xs bg-white border-[#CCD4CE]">
+                    <SelectValue placeholder="Choose a lead...">
+                      {leads.find((l) => l.id === selectedLeadId)?.name || "Choose a lead..."}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="max-h-56">
+                    {leads.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>
+                        {l.name}
+                        {l.locality ? ` · ${l.locality}` : ""} ({l.status})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs font-semibold mb-1 block">Activity Type</Label>
+                  <Select
+                    value={newType}
+                    onValueChange={(val) => setNewType(val as LoggableActivityType)}
+                  >
+                    <SelectTrigger className="w-full h-9 text-xs bg-white border-[#CCD4CE]">
+                      <SelectValue>{newType}</SelectValue>
                     </SelectTrigger>
-                    <SelectContent className="bg-white border-[#CCD4CE] max-h-56">
-                      {leads.map((l) => (
-                        <SelectItem key={l.id} value={l.id} className="text-xs cursor-pointer">
-                          {l.name} · {l.bhk} in {l.locality} ({l.status})
+                    <SelectContent>
+                      {LOGGABLE_ACTIVITY_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {t === "call"
+                            ? "Phone Call"
+                            : t === "whatsapp"
+                            ? "WhatsApp"
+                            : t === "site_visit"
+                            ? "Site Visit"
+                            : "Client Note"}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-[#14211C] mb-1 block">Activity Type</label>
-                    <Select value={newType} onValueChange={(val) => setNewType(val as Activity["type"])}>
-                      <SelectTrigger className="w-full h-9 text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white border-[#CCD4CE]">
-                        <SelectItem value="call" className="text-xs cursor-pointer">Phone Call</SelectItem>
-                        <SelectItem value="whatsapp" className="text-xs cursor-pointer">WhatsApp</SelectItem>
-                        <SelectItem value="site_visit" className="text-xs cursor-pointer">Site Visit</SelectItem>
-                        <SelectItem value="note" className="text-xs cursor-pointer">Client Note</SelectItem>
-                        <SelectItem value="stage_change" className="text-xs cursor-pointer">Stage Change</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-[#14211C] mb-1 block">Logged By Agent</label>
-                    <Select value={newAgent} onValueChange={setNewAgent}>
-                      <SelectTrigger className="w-full h-9 text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white border-[#CCD4CE]">
-                        {agents.map((ag) => (
-                          <SelectItem key={ag.name} value={ag.name} className="text-xs cursor-pointer">
-                            {ag.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
                 <div>
-                  <label className="text-xs font-semibold text-[#14211C] mb-1 block">Activity Title</label>
+                  <Label className="text-xs font-semibold mb-1 block">Date &amp; Time</Label>
                   <Input
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="Activity summary"
-                    className="h-9 text-xs bg-white border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B] placeholder:opacity-100"
-                    required
+                    type="datetime-local"
+                    max={getLocalDatetimeMax()}
+                    value={occurredAtLocal}
+                    onChange={(e) => setOccurredAtLocal(e.target.value)}
+                    className="h-9 text-xs bg-white border-[#CCD4CE]"
                   />
                 </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-[#14211C] mb-1 block">Interaction Notes &amp; Outcome</label>
-                  <Textarea
-                    value={newDescription}
-                    onChange={(e) => setNewDescription(e.target.value)}
-                    placeholder="Client requested payment plan with 10% token advance. Wants Sunday 11 AM cab pickup from Aundh."
-                    className="text-xs min-h-[70px] bg-white border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B] placeholder:opacity-100"
-                  />
-                </div>
-
-                <DialogFooter className="gap-2 sm:gap-0 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setLogModalOpen(false)}
-                    className="bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] text-xs h-9 cursor-pointer"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="bg-[#0F766E] hover:bg-[#0D655E] text-white font-semibold text-xs h-9 px-4 cursor-pointer"
-                  >
-                    Save Activity
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
-        </div>
-      </div>
-
-      {/* KPI Overview Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
-            <span>Calls Logged</span>
-            <PhoneCall className="size-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-bold text-[#14211C] mt-1.5">{callsCount}</div>
-          <div className="text-[11px] text-[#5B6B65] mt-0.5">
-            {callsCount > 0 ? "Synced from telephony & CRM logs" : "No call logs recorded"}
-          </div>
-        </Card>
-
-        <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
-            <span>WhatsApp Messages</span>
-            <MessageSquare className="size-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-bold text-[#14211C] mt-1.5">{whatsappCount}</div>
-          <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
-            {whatsappCount > 0 ? "Messages recorded in timeline" : "No messages recorded"}
-          </div>
-        </Card>
-
-        <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
-            <span>Site Visits Logged</span>
-            <CalendarCheck className="size-4 text-amber-600" />
-          </div>
-          <div className="text-2xl font-bold text-[#14211C] mt-1.5">{visitsCount}</div>
-          <div className="text-[11px] text-[#5B6B65] mt-0.5">
-            {visitsCount > 0 ? `${visitsCount} logged visits` : "No visits logged"}
-          </div>
-        </Card>
-
-        <Card className="p-3.5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs">
-          <div className="flex items-center justify-between text-[#5B6B65] text-xs font-medium">
-            <span>Stage Transitions</span>
-            <TrendingUp className="size-4 text-[#0F766E]" />
-          </div>
-          <div className="text-2xl font-bold text-[#14211C] mt-1.5">{stageChangesCount}</div>
-          <div className="text-[11px] text-teal-800 font-medium mt-0.5">
-            {stageChangesCount > 0 ? "Pipeline transitions tracked" : "No stage transitions yet"}
-          </div>
-        </Card>
-      </div>
-
-      {/* Tabs & Search Filter Header */}
-      <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-[#EEF1EF] pb-3">
-          {/* Main Tab Switch */}
-          <div className="flex items-center gap-1.5 bg-[#EEF1EF] p-1 rounded-lg">
-            <button
-              onClick={() => setActiveTab("stream")}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === "stream"
-                  ? "bg-white text-[#14211C] shadow-xs"
-                  : "text-[#5B6B65] hover:text-[#14211C]"
-              }`}
-            >
-              <ActivityIcon className="size-3.5 text-[#0F766E]" />
-              <span>Live Activity Timeline</span>
-              <span className="text-[10px] bg-[#E3F2EF] text-[#0F766E] px-1.5 py-0.2 rounded-full font-bold">
-                {activities.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("audit")}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === "audit"
-                  ? "bg-white text-[#14211C] shadow-xs"
-                  : "text-[#5B6B65] hover:text-[#14211C]"
-              }`}
-            >
-              <ShieldCheck className="size-3.5 text-[#0F766E]" />
-              <span>MahaRERA &amp; DPDP Audit Log</span>
-              <span className="text-[10px] bg-[#E3F2EF] text-[#0F766E] px-1.5 py-0.2 rounded-full font-bold">
-                {auditLogs.length}
-              </span>
-            </button>
-          </div>
-
-          {/* Search Input */}
-          <div className="relative w-full md:w-72">
-            <Search className="size-3.5 text-[#5B6B65] absolute left-3 top-2.5" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search lead, phone, notes..."
-              className="pl-8 text-xs h-8 bg-[#F6F7F5] border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B] placeholder:opacity-100 rounded-lg"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-2 text-[#5B6B65] hover:text-[#14211C]"
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Filter Controls Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          {/* Type filters (Only for Activity Stream) */}
-          {activeTab === "stream" ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[#5B6B65] font-medium mr-1 flex items-center gap-1">
-                <Filter className="size-3" /> Type:
-              </span>
-              {[
-                { id: "all", label: "All" },
-                { id: "call", label: "Calls" },
-                { id: "whatsapp", label: "WhatsApp" },
-                { id: "site_visit", label: "Site Visits" },
-                { id: "stage_change", label: "Stage Changes" },
-                { id: "note", label: "Notes" },
-                { id: "brochure_view", label: "Brochures" },
-              ].map((pill) => (
-                <button
-                  key={pill.id}
-                  onClick={() => setTypeFilter(pill.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    typeFilter === pill.id
-                      ? "bg-[#0F766E] text-white font-semibold"
-                      : "bg-[#F1F3F2] text-[#475569] hover:bg-[#E3E7E4] hover:text-[#14211C]"
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-[#5B6B65] text-xs">
-              <Shield className="size-3.5 text-[#0F766E]" />
-              <span>Immutable cryptographic hash logs (SHA-256) strictly compliant with DPDP Act &amp; MahaRERA</span>
-            </div>
-          )}
-
-          {/* Agent Filter Dropdown */}
-          <div className="flex items-center gap-2">
-            <span className="text-[#5B6B65] font-medium text-xs">Agent:</span>
-            <Select value={agentFilter} onValueChange={setAgentFilter}>
-              <SelectTrigger className="h-8 text-xs w-40 bg-white border-[#CCD4CE] text-[#14211C]">
-                <SelectValue placeholder="All Agents" />
-              </SelectTrigger>
-              <SelectContent className="bg-white border-[#CCD4CE]">
-                <SelectItem value="all" className="text-xs cursor-pointer">All Agents</SelectItem>
-                {agents.map((ag) => (
-                  <SelectItem key={ag.name} value={ag.name} className="text-xs cursor-pointer">
-                    {ag.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-      </Card>
-
-      {/* Main Content Area */}
-      {activeTab === "stream" ? (
-        /* ================= TAB 1: LIVE ACTIVITY STREAM ================= */
-        <div className="space-y-3">
-          {filteredActivities.length === 0 ? (
-            <Card className="p-12 text-center bg-white border border-[#E3E7E4] rounded-xl">
-              <ActivityIcon className="size-10 text-[#A7D7CD] mx-auto mb-2" />
-              <div className="text-base font-bold text-[#14211C]">No activities match your filters</div>
-              <p className="text-xs text-[#5B6B65] mt-1 max-w-sm mx-auto">
-                Try resetting your filters or search keywords, or log a fresh activity using the button above.
-              </p>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setTypeFilter("all")
-                  setAgentFilter("all")
-                  setSearchQuery("")
-                }}
-                className="mt-4 bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] text-xs h-8 cursor-pointer"
-              >
-                Reset All Filters
-              </Button>
-            </Card>
-          ) : (
-            <div className="relative pl-6 sm:pl-8 space-y-4 before:absolute before:left-3 before:top-2 before:bottom-2 before:w-[2px] before:bg-[#E3E7E4]">
-              {filteredActivities.map((act) => {
-                const badge = getActivityBadge(act.type)
-                const IconComponent = badge.icon
-                const lead = act.leadId ? leadMap.get(act.leadId) : undefined
-                const agent = act.createdByName || act.operator || "System"
-
-                return (
-                  <div key={act.id} className="relative group">
-                    {/* Circle on timeline line */}
-                    <div
-                      className={`absolute -left-6 sm:-left-8 top-3.5 size-6 rounded-full flex items-center justify-center ring-4 ring-[#F6F7F5] shadow-xs ${badge.iconBg}`}
-                    >
-                      <IconComponent className="size-3 text-white" />
-                    </div>
-
-                    {/* Activity Card */}
-                    <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl hover:border-[#CCD4CE] transition-all shadow-xs">
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                        <div className="flex items-center flex-wrap gap-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${badge.bg}`}
-                          >
-                            {badge.label}
-                          </span>
-
-                          <span className="font-bold text-sm text-[#14211C]">{act.title}</span>
-
-                          {lead && (
-                            <span className="text-xs text-[#0F766E] font-medium bg-[#E3F2EF] px-2 py-0.5 rounded">
-                              {lead.name} · {lead.locality}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 text-xs text-[#5B6B65]">
-                          <span className="inline-flex items-center gap-1 font-medium text-[#14211C]">
-                            <User className="size-3 text-[#0F766E]" />
-                            {agent}
-                          </span>
-                          <span>·</span>
-                          <span className="flex items-center gap-1">
-                            <Clock className="size-3" />
-                            {formatTime(act.createdAt || act.timestamp)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Description */}
-                      <p className="text-xs text-[#475569] mt-2 leading-relaxed">
-                        {act.description}
-                      </p>
-
-                      {/* Footer Actions */}
-                      <div className="mt-3 pt-2.5 border-t border-[#F1F3F2] flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-3 text-[11px] text-[#5B6B65]">
-                          <span>Lead Stage: <strong>{lead?.status || "In Discussion"}</strong></span>
-                          {lead?.budgetDisplay && (
-                            <span>Budget: <strong>{lead.budgetDisplay}</strong></span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {lead?.mobile && (
-                            <a
-                              href={`https://wa.me/91${lead.mobile.replace(/\D/g, "")}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#EBF7F2] text-[#0B4F49] hover:bg-[#D5EFE5] font-semibold text-[11px] transition-colors"
-                            >
-                              <MessageSquare className="size-3 text-emerald-600" />
-                              WhatsApp
-                            </a>
-                          )}
-                          {lead?.mobile && (
-                            <a
-                              href={`tel:${lead.mobile}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#EFF6FF] text-[#1E40AF] hover:bg-[#DBEAFE] font-semibold text-[11px] transition-colors"
-                            >
-                              <PhoneCall className="size-3 text-blue-600" />
-                              Call
-                            </a>
-                          )}
-                          <a
-                            href={`/leads?search=${encodeURIComponent(lead?.name || "")}`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#F6F7F5] text-[#14211C] hover:bg-[#EEF1EF] border border-[#CCD4CE] font-semibold text-[11px] transition-colors"
-                          >
-                            <Eye className="size-3 text-[#0F766E]" />
-                            View Lead
-                          </a>
-                        </div>
-                      </div>
-                    </Card>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      ) : (
-        /* ================= TAB 2: MAHARERA & DPDP AUDIT TRAIL ================= */
-        <div className="space-y-4">
-          {/* Regulatory Summary Box */}
-          <div className="p-4 bg-white border border-[#CFE3DE] rounded-xl shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 bg-[#E3F2EF] text-[#0F766E] rounded-lg">
-                <ShieldCheck className="size-6" />
               </div>
+
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm text-[#14211C]">MahaRERA Statutory Compliance Ledger</h3>
-                  <span className="text-[10px] bg-[#E3F2EF] text-[#0B4F49] font-bold px-2 py-0.5 rounded-full">
-                    Active &amp; Sealed
+                <Label className="text-xs font-semibold mb-1 block">Title</Label>
+                <Input
+                  required
+                  maxLength={120}
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Short activity summary"
+                  className="h-9 text-xs bg-white border-[#CCD4CE]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between mb-1">
+                  <Label className="text-xs font-semibold">Notes</Label>
+                  <span className="text-[10px] text-[#5B6B65]">
+                    {newDescription.length}/1000
                   </span>
                 </div>
-                <p className="text-xs text-[#5B6B65] mt-0.5">
-                  RERA &amp; DPDP Act 2023 Digital Consent and Audit Framework active.
-                </p>
+                <Textarea
+                  required
+                  maxLength={1000}
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                  placeholder="Interaction details & next steps..."
+                  className="text-xs min-h-[75px] bg-white border-[#CCD4CE]"
+                />
               </div>
-            </div>
 
-            <div className="flex items-center gap-3 text-xs">
-              <div className="px-3 py-1.5 bg-[#F6F7F5] border border-[#E3E7E4] rounded-lg text-center">
-                <div className="text-[10px] text-[#5B6B65] uppercase tracking-wider font-semibold">Retention Policy</div>
-                <div className="font-bold text-[#14211C]">3 Years Statutory</div>
+              <DialogFooter className="gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setLogModalOpen(false)}
+                  className="text-xs h-9"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSavingActivity}
+                  className="bg-[#0F766E] hover:bg-[#0D655E] text-white font-semibold text-xs h-9 px-4 cursor-pointer"
+                >
+                  {isSavingActivity ? "Saving..." : "Save Activity"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Admin-Only Audit Export Modal */}
+        <Dialog open={exportModalOpen} onOpenChange={setExportModalOpen}>
+          <DialogContent className="sm:max-w-md bg-white border border-[#CCD4CE] p-6 rounded-xl">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold text-[#14211C]">
+                Export System Audit CSV (Admin Only)
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#5B6B65]">
+                Phone numbers detected inside audit records are masked by default. Every export is logged in AuditLog.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleExportCsvSubmit} className="space-y-4 text-xs py-2">
+              <div className="p-3 rounded-lg bg-[#F6F7F5] border border-[#E3E7E4]">
+                Active date filters: {fromParam || "Earliest"} to {toParam || "Latest"}
               </div>
-              <div className="px-3 py-1.5 bg-[#F6F7F5] border border-[#E3E7E4] rounded-lg text-center">
-                <div className="text-[10px] text-[#5B6B65] uppercase tracking-wider font-semibold">Hash Integrity</div>
-                <div className="font-bold text-emerald-700 flex items-center gap-1">
-                  <CheckCircle2 className="size-3" />
-                  SHA-256 Verified
-                </div>
-              </div>
-            </div>
-          </div>
 
-          {/* Audit Trail Table */}
-          <Card className="bg-white border border-[#E3E7E4] rounded-xl shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-[#EEF1EF] flex justify-between items-center">
-              <div>
-                <h4 className="font-bold text-sm text-[#14211C]">Immutable System Event Logs</h4>
-                <p className="text-xs text-[#5B6B65]">All critical transitions, property price alterations, and lead reassignments.</p>
-              </div>
-              <span className="text-xs text-[#5B6B65] font-medium">
-                Showing <strong>{filteredAuditLogs.length}</strong> events
-              </span>
-            </div>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeFullPhones}
+                  onChange={(e) => {
+                    setIncludeFullPhones(e.target.checked)
+                    if (!e.target.checked) setConfirmUnmasked(false)
+                  }}
+                  className="mt-0.5 accent-[#0F766E]"
+                />
+                <span>Include unmasked phone numbers in export (requires extra confirmation)</span>
+              </label>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#F8FAF9] text-[#5B6B65] border-b border-[#E3E7E4]">
-                    <th className="py-3 px-4 font-semibold">Timestamp</th>
-                    <th className="py-3 px-4 font-semibold">Entity</th>
-                    <th className="py-3 px-4 font-semibold">Action</th>
-                    <th className="py-3 px-4 font-semibold">Operator &amp; Role</th>
-                    <th className="py-3 px-4 font-semibold">Field Changes</th>
-                    <th className="py-3 px-4 font-semibold text-right">Integrity Hash</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EEF1EF]">
-                  {filteredAuditLogs.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-xs text-[#5B6B65]">
-                        No audit log events recorded yet. Actions like creating leads, changing stages, or assigning agents will appear here automatically.
-                      </td>
-                    </tr>
-                  )}
-                  {filteredAuditLogs.map((log) => {
-                    const auditHash = `SHA256:${log.id.slice(-6)}${log.action.slice(0, 2)}`
+              {includeFullPhones && (
+                <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmUnmasked}
+                    onChange={(e) => setConfirmUnmasked(e.target.checked)}
+                    className="mt-0.5 accent-[#DC2626]"
+                  />
+                  <span>
+                    I confirm exporting unmasked customer phone numbers is authorized and will be recorded in AuditLog.
+                  </span>
+                </label>
+              )}
 
-                    return (
-                      <tr key={log.id} className="hover:bg-[#F9FAF9] transition-colors">
-                        <td className="py-3 px-4 font-medium text-[#14211C] whitespace-nowrap">
-                          {new Date(log.createdAt).toLocaleString("en-IN", {
-                            month: "short",
-                            day: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </td>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setExportModalOpen(false)}
+                  className="text-xs h-8"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isExporting || (includeFullPhones && !confirmUnmasked)}
+                  className="bg-[#0F766E] hover:bg-[#0D655E] text-white text-xs h-8 cursor-pointer"
+                >
+                  {isExporting ? "Exporting..." : "Download CSV"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+    </TooltipProvider>
+  )
+}
 
-                        <td className="py-3 px-4">
-                          <span className="font-semibold text-[#14211C] capitalize">{log.entityType}</span>
-                          <div className="text-[10px] text-[#5B6B65]">{log.entityId}</div>
-                        </td>
-
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              log.action === "STAGE_CHANGE"
-                                ? "bg-teal-50 text-teal-800 border border-teal-200"
-                                : log.action === "CREATE"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : log.action === "ASSIGN"
-                                ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                : "bg-purple-50 text-purple-700 border border-purple-200"
-                            }`}
-                          >
-                            {log.action}
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-[#14211C]">{log.actorName}</div>
-                          <div className="text-[10px] text-[#5B6B65]">{log.actorRole}</div>
-                        </td>
-
-                        <td className="py-3 px-4 max-w-xs">
-                          {log.changes ? (
-                            <div className="space-y-0.5 text-[11px]">
-                              {Object.entries(log.changes).map(([field, delta]) => (
-                                <div key={field} className="truncate">
-                                  <span className="font-semibold text-[#5B6B65]">{field}:</span>{" "}
-                                  <span className="text-rose-600 line-through">
-                                    {String((delta as { from?: unknown }).from ?? "none")}
-                                  </span>{" "}
-                                  <span className="text-[#5B6B65]">→</span>{" "}
-                                  <span className="text-emerald-700 font-semibold">
-                                    {String((delta as { to?: unknown }).to ?? "")}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          ) : (
-                            <span className="text-[#5B6B65] italic">Entity initiated</span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1 font-mono text-[10px] bg-[#EEF1EF] text-[#475569] px-2 py-0.5 rounded">
-                            <Lock className="size-2.5 text-[#0F766E]" />
-                            {auditHash}
-                          </span>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+export default function ActivityManagementPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="p-8 space-y-4">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-32 w-full" />
         </div>
-      )}
-    </div>
+      }
+    >
+      <ActivityManagementInner />
+    </React.Suspense>
   )
 }

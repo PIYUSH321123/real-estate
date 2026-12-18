@@ -73,6 +73,7 @@ import { getIstDate } from "@/lib/services/compliance-gate";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 import { formatLeadBudget } from "@/lib/utils/money-format";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
+import { handleSmartCall, handleSmartWhatsApp } from "@/lib/utils/contact-actions";
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -416,7 +417,13 @@ export default function LeadDetailPage() {
             variant="outline"
             size="sm"
             className="border-[#CCD4CE] text-[#14211C] hover:bg-[#F1F3F0] text-xs font-bold h-9 px-3 rounded-lg cursor-pointer flex items-center gap-1.5"
-            onClick={() => window.open(`tel:${lead.mobile}`, "_self")}
+            onClick={() =>
+              handleSmartCall({
+                phone: lead.mobile,
+                leadId: lead.id,
+                navigate: (path) => router.push(path),
+              })
+            }
           >
             <Phone className="size-3.5 text-blue-600" />
             <span>Call</span>
@@ -426,7 +433,11 @@ export default function LeadDetailPage() {
             size="sm"
             className="bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold h-9 px-3 rounded-lg shadow-xs cursor-pointer flex items-center gap-1.5"
             onClick={() =>
-              window.open(`https://wa.me/${lead.mobile.replace(/\D/g, "")}`, "_blank")
+              handleSmartWhatsApp({
+                phone: lead.mobile,
+                leadId: lead.id,
+                navigate: (path) => router.push(path),
+              })
             }
           >
             <MessageSquare className="size-3.5" />

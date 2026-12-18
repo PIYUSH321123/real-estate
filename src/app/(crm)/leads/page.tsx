@@ -69,6 +69,7 @@ import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-moda
 import { toE164, normalizePhone } from "@/lib/utils/phone-normalize";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 import { formatLeadBudget } from "@/lib/utils/money-format";
+import { handleSmartCall, handleSmartWhatsApp } from "@/lib/utils/contact-actions";
 import { canExportLeads } from "@/lib/auth/rbac";
 import { toast } from "sonner";
 
@@ -899,8 +900,14 @@ export default function LeadsPipelinePage() {
                               variant="outline"
                               size="sm"
                               className="size-7 p-0 border-[#CCD4CE] text-blue-600 hover:bg-blue-50"
-                              onClick={() => window.open(`tel:${lead.mobile}`, "_self")}
-                              title="Direct Phone Call"
+                              onClick={() =>
+                                handleSmartCall({
+                                  phone: lead.mobile,
+                                  leadId: lead.id,
+                                  navigate: (path) => router.push(path),
+                                })
+                              }
+                              title="Open Phone / In-App Dialer"
                             >
                               <Phone className="size-3.5" />
                             </Button>
@@ -909,10 +916,11 @@ export default function LeadsPipelinePage() {
                               size="sm"
                               className="size-7 p-0 bg-[#25D366] hover:bg-[#20ba5a] text-white shadow-xs"
                               onClick={() =>
-                                window.open(
-                                  `https://wa.me/${lead.mobile.replace(/\D/g, "")}`,
-                                  "_blank"
-                                )
+                                handleSmartWhatsApp({
+                                  phone: lead.mobile,
+                                  leadId: lead.id,
+                                  navigate: (path) => router.push(path),
+                                })
                               }
                               title="Chat on WhatsApp"
                             >

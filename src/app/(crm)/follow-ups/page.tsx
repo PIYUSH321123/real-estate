@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { handleSmartCall, handleSmartWhatsApp } from "@/lib/utils/contact-actions";
 import {
   AlertCircle,
   Calendar,
@@ -60,6 +61,7 @@ import { toast } from "sonner";
 
 function FollowUpsContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const filterQuery = searchParams.get("filter");
 
   const { followUps, leads, store } = useCrmStore();
@@ -583,26 +585,38 @@ function FollowUpsContent() {
 
                         {/* WhatsApp Shortcut */}
                         {t.leadMobile && (
-                          <a
-                            href={`https://wa.me/${t.leadMobile.replace(/[^0-9]/g, "")}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#25D366]/10 text-[#5B6B65] hover:text-[#25D366] transition-colors"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSmartWhatsApp({
+                                phone: t.leadMobile,
+                                leadId: t.leadId,
+                                navigate: (path) => router.push(path),
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#25D366]/10 text-[#5B6B65] hover:text-[#25D366] transition-colors cursor-pointer"
                             title="WhatsApp buyer"
                           >
                             <MessageSquare className="size-3.5" />
-                          </a>
+                          </button>
                         )}
 
                         {/* Phone Call Shortcut */}
                         {t.leadMobile && (
-                          <a
-                            href={`tel:${t.leadMobile}`}
-                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#0F766E]/10 text-[#5B6B65] hover:text-[#0F766E] transition-colors"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSmartCall({
+                                phone: t.leadMobile,
+                                leadId: t.leadId,
+                                navigate: (path) => router.push(path),
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-[#F6F7F5] hover:bg-[#0F766E]/10 text-[#5B6B65] hover:text-[#0F766E] transition-colors cursor-pointer"
                             title="Call buyer"
                           >
                             <Phone className="size-3.5" />
-                          </a>
+                          </button>
                         )}
 
                         {/* Snooze & More Dropdown */}

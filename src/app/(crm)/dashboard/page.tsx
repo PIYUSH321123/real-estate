@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useParams, useRouter } from "next/navigation"
+import { handleSmartCall, handleSmartWhatsApp } from "@/lib/utils/contact-actions"
 import {
   AlertCircle,
   ArrowRight,
@@ -1067,7 +1068,14 @@ export default function DashboardPage() {
                                   <button
                                     type="button"
                                     disabled={!f.leadMobile}
-                                    onClick={() => f.leadMobile && window.open(`tel:${f.leadMobile}`, "_self")}
+                                    onClick={() =>
+                                      f.leadMobile &&
+                                      handleSmartCall({
+                                        phone: f.leadMobile,
+                                        leadId: f.leadId,
+                                        navigate: (path) => router.push(path),
+                                      })
+                                    }
                                     className="p-1 rounded-md hover:bg-[#E3F2EF] text-[#0F766E] transition-colors disabled:opacity-40"
                                     aria-label="Call lead"
                                   >
@@ -1084,10 +1092,11 @@ export default function DashboardPage() {
                                     disabled={!f.leadMobile}
                                     onClick={() =>
                                       f.leadMobile &&
-                                      window.open(
-                                        `https://wa.me/${f.leadMobile.replace(/[^0-9]/g, "")}`,
-                                        "_blank"
-                                      )
+                                      handleSmartWhatsApp({
+                                        phone: f.leadMobile,
+                                        leadId: f.leadId,
+                                        navigate: (path) => router.push(path),
+                                      })
                                     }
                                     className="p-1 rounded-md hover:bg-[#D9F2E3] text-[#25D366] transition-colors disabled:opacity-40"
                                     aria-label="WhatsApp lead"

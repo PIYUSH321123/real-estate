@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
+import { handleSmartCall } from "@/lib/utils/contact-actions"
 import {
   ArrowDown,
   Building,
@@ -79,6 +80,7 @@ interface ChatMessage {
 
 export default function WhatsAppBusinessHubPage() {
   const params = useParams()
+  const router = useRouter()
   const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || (process.env.NEXT_PUBLIC_DEFAULT_TENANT_SLUG || "")
 
   const { leads, properties, whatsappMessages, store } = useCrmStore()
@@ -93,6 +95,12 @@ export default function WhatsAppBusinessHubPage() {
 
   // Active Selected Thread (Lead)
   const [selectedLeadIdOverride, setSelectedLeadIdOverride] = React.useState<string>("")
+  React.useEffect(() => {
+    if (typeof window === "undefined") return
+    const qs = new URLSearchParams(window.location.search)
+    const leadIdParam = qs.get("leadId")
+    if (leadIdParam) setSelectedLeadIdOverride(leadIdParam)
+  }, [])
   const selectedLeadId = selectedLeadIdOverride || leads[0]?.id || ""
   const setSelectedLeadId = setSelectedLeadIdOverride
 
@@ -543,13 +551,22 @@ export default function WhatsAppBusinessHubPage() {
 
               {/* Direct Call & Visit Shortcuts */}
               <div className="flex items-center gap-2">
-                <a
-                  href={`tel:${currentLead?.mobile}`}
+                <button
+                  type="button"
+                  disabled={!currentLead?.mobile}
+                  onClick={() =>
+                    currentLead?.mobile &&
+                    handleSmartCall({
+                      phone: currentLead.mobile,
+                      leadId: currentLead.id,
+                      navigate: (path) => router.push(path),
+                    })
+                  }
                   title="Call Client"
-                  className="size-8 rounded-lg border border-[#E3E7E4] bg-[#F6F7F5] hover:bg-[#EEF1EF] text-[#14211C] flex items-center justify-center cursor-pointer transition-colors"
+                  className="size-8 rounded-lg border border-[#E3E7E4] bg-[#F6F7F5] hover:bg-[#EEF1EF] text-[#14211C] flex items-center justify-center cursor-pointer transition-colors disabled:opacity-40"
                 >
                   <Phone className="size-3.5 text-[#0F766E]" />
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => handleInsertTemplate("visit")}

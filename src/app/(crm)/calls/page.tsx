@@ -88,6 +88,18 @@ export default function CallsHubPage() {
   const [dialledNumber, setDialledNumber] = React.useState("")
   const [selectedLeadForCall, setSelectedLeadForCall] = React.useState<Lead | null>(null)
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return
+    const qs = new URLSearchParams(window.location.search)
+    const phoneParam = qs.get("phone")
+    const leadIdParam = qs.get("leadId")
+    if (phoneParam) setDialledNumber(phoneParam)
+    if (leadIdParam) {
+      const found = leads.find((l) => l.id === leadIdParam)
+      if (found) setSelectedLeadForCall(found)
+    }
+  }, [leads])
+
   // Active Call State
   const [callActive, setCallActive] = React.useState(false)
   const [callStatus, setCallStatus] = React.useState<"ringing" | "connected" | "ended">("ringing")
