@@ -70,6 +70,7 @@ import {
   type DndResolution,
 } from "@/lib/services/consent-status";
 import { getIstDate } from "@/lib/services/compliance-gate";
+import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -207,7 +208,8 @@ export default function LeadDetailPage() {
 
   // Handle Stage Change
   const handleStageSelect = async (newStage: LeadStage) => {
-    if (!lead || newStage === lead.status) return;
+    if (!lead) return;
+    if (normalizeLeadStage(newStage) === normalizeLeadStage(lead.status)) return;
 
     if (newStage === "Lost") {
       setLostModalOpen(true);
@@ -221,6 +223,7 @@ export default function LeadDetailPage() {
       activeAgent.userRole
     );
 
+    if (res.noOp) return;
     if (res.success) {
       if (res.lead) setFetchedLead(res.lead);
       toast.success(`Stage Updated: ${newStage}`, {

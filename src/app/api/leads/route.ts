@@ -3,10 +3,12 @@ import { z } from "zod";
 import db from "@/lib/db";
 import { handleAuthError, requireRole } from "@/lib/auth/guards";
 import { CANONICAL_ROLES, hasPermission, maskPhoneNumber } from "@/lib/auth/rbac";
+import { canViewFullPhoneForCompany } from "@/lib/auth/phone-mask-policy";
 import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
 import { toJsonSafe } from "@/lib/serialize";
 import { normalizePhone, toE164 } from "@/lib/utils/phone-normalize";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
+import { validateStageTransition } from "@/lib/services/lead-stage-rules";
 import { LeadSource, LeadStatus } from "@/types/real-estate";
 
 const createLeadSchema = z
@@ -22,6 +24,7 @@ const createLeadSchema = z
     assignedAgent: z.string().trim().max(120).optional(),
     assignedAgentId: z.string().trim().max(64).optional(),
     notes: z.string().trim().max(2000).optional(),
+    referralId: z.string().trim().min(1).max(64).optional(),
     forceCreateReason: z.string().trim().max(255).optional(),
     allowDuplicate: z.boolean().optional(),
   })
@@ -65,6 +68,7 @@ const LEAD_SELECT = {
   notes: true,
   assignedTherapistId: true,
   assignedAgentName: true,
+  referralId: true,
   whatsappOptIn: true,
   createdAt: true,
   updatedAt: true,
@@ -79,7 +83,7 @@ export async function GET(req: NextRequest) {
     const canViewAll =
       hasPermission(session.role, "leads:view_all") ||
       hasPermission(session.role, "leads:view_team");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
     const isStaff = !canViewAll;
     const { searchParams } = new URL(req.url);
 
@@ -279,7 +283,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const canReassign = hasPermission(session.role, "leads:reassign");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
     const rawBody = await req.json().catch(() => null);
     const parsed = createLeadSchema.safeParse(rawBody);
 
@@ -313,6 +317,7 @@ export async function POST(req: NextRequest) {
       const targetUser = await db.user.findFirst({
         where: {
           companyId: session.companyId,
+          isActive: true,
           ...(data.assignedAgentId
             ? { id: data.assignedAgentId }
             : { name: data.assignedAgent }),
@@ -362,6 +367,21 @@ export async function POST(req: NextRequest) {
       select: { id: true },
     });
 
+    let verifiedReferralId: string | null = null;
+    if (data.referralId) {
+      const refRow = await db.referral.findFirst({
+        where: { id: data.referralId, companyId: session.companyId },
+        select: { id: true },
+      });
+      if (!refRow) {
+        return NextResponse.json(
+          { error: "Referenced referral partner not found." },
+          { status: 404 }
+        );
+      }
+      verifiedReferralId = refRow.id;
+    }
+
     const contact =
       existingContact ||
       (await db.contact.create({
@@ -406,6 +426,7 @@ export async function POST(req: NextRequest) {
         notes: data.notes || null,
         assignedAgentName,
         assignedTherapistId: assignedUserId,
+        referralId: verifiedReferralId,
       },
       select: LEAD_SELECT,
     });
@@ -493,7 +514,7 @@ export async function PATCH(req: NextRequest) {
     const data = parsed.data;
     const existing = await db.lead.findFirst({
       where: { id: data.id, companyId: session.companyId },
-      select: { id: true, assignedTherapistId: true, assignedAgentName: true },
+      select: { id: true, status: true, assignedTherapistId: true, assignedAgentName: true },
     });
 
     if (!existing) {
@@ -526,6 +547,7 @@ export async function PATCH(req: NextRequest) {
       const targetUser = await db.user.findFirst({
         where: {
           companyId: session.companyId,
+          isActive: true,
           ...(data.assignedAgentId
             ? { id: data.assignedAgentId }
             : { name: data.assignedAgent }),
@@ -553,7 +575,23 @@ export async function PATCH(req: NextRequest) {
       const paise = parseBudgetToPaise(data.budgetDisplay || "");
       updateData.budgetPaise = paise ? BigInt(paise) : null;
     }
-    if (data.status !== undefined) updateData.status = data.status;
+    if (data.status !== undefined) {
+      const transition = validateStageTransition({
+        fromStage: existing.status,
+        toStage: data.status,
+        lostReason: data.lostReason ?? undefined,
+      });
+      if (!transition.allowed || !transition.canonicalTo) {
+        return NextResponse.json(
+          {
+            error: transition.error || "Invalid stage transition.",
+            code: transition.noOp ? "STAGE_UNCHANGED" : "INVALID_TRANSITION",
+          },
+          { status: 400 }
+        );
+      }
+      updateData.status = transition.canonicalTo;
+    }
     if (data.lostReason !== undefined) updateData.lostReason = data.lostReason;
     if (data.notes !== undefined) updateData.notes = data.notes;
     if (nextAssignedId) updateData.assignedTherapistId = nextAssignedId;

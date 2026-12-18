@@ -4,6 +4,7 @@ import { handleAuthError, requireRole } from "@/lib/auth/guards";
 import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
 import { parseBudgetToPaise } from "@/lib/crm-db";
 import { toJsonSafe } from "@/lib/serialize";
+import { validateStageTransition } from "@/lib/services/lead-stage-rules";
 
 export async function PATCH(
   req: NextRequest,
@@ -38,6 +39,22 @@ export async function PATCH(
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
 
+    const transition = validateStageTransition({
+      fromStage: existing.status,
+      toStage: newStage,
+      lostReason,
+    });
+    if (!transition.allowed || !transition.canonicalTo) {
+      return NextResponse.json(
+        {
+          error: transition.error || "Invalid stage transition.",
+          code: transition.noOp ? "STAGE_UNCHANGED" : "INVALID_TRANSITION",
+        },
+        { status: 400 }
+      );
+    }
+    const resolvedTargetStage = transition.canonicalTo;
+
     const canViewAll =
       hasPermission(session.role, "leads:view_all") ||
       hasPermission(session.role, "leads:view_team");
@@ -57,7 +74,7 @@ export async function PATCH(
     const updatedRes = await db.lead.updateMany({
       where: { id: existing.id, companyId: session.companyId },
       data: {
-        status: newStage,
+        status: resolvedTargetStage,
         lostReason: lostReason ?? existing.lostReason,
       },
     });
@@ -73,8 +90,8 @@ export async function PATCH(
       data: {
         leadId: existing.id,
         type: "stage_change",
-        title: `Moved to ${newStage}`,
-        description: `Lead moved from "${existing.status}" to "${newStage}" by ${session.name}${lostReason ? ` (${lostReason})` : ""}${lostFeedback ? ` - Notes: ${lostFeedback}` : ""}.`,
+        title: `Moved to ${resolvedTargetStage}`,
+        description: `Lead moved from "${existing.status}" to "${resolvedTargetStage}" by ${session.name}${lostReason ? ` (${lostReason})` : ""}${lostFeedback ? ` - Notes: ${lostFeedback}` : ""}.`,
         operator: session.name,
       },
     });
@@ -85,9 +102,9 @@ export async function PATCH(
         type: "system_log",
         channel: "system",
         content:
-          newStage === "Lost"
+          resolvedTargetStage === "Lost"
             ? `Deal marked as Lost by ${session.name}. Reason: ${lostReason || "Unspecified"}`
-            : `Lead stage progressed from "${existing.status}" to "${newStage}" by ${session.name}.`,
+            : `Lead stage progressed from "${existing.status}" to "${resolvedTargetStage}" by ${session.name}.`,
         authorId: session.userId,
         authorName: session.name,
         authorRole: session.role,

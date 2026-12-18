@@ -3,8 +3,10 @@ import { z } from "zod";
 import db from "@/lib/db";
 import { handleAuthError, requireRole } from "@/lib/auth/guards";
 import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
+import { canViewFullPhoneForCompany } from "@/lib/auth/phone-mask-policy";
 import { maskPhone } from "@/lib/mask";
 import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
+import { validateStageTransition } from "@/lib/services/lead-stage-rules";
 
 const PatchLeadSchema = z
   .object({
@@ -29,7 +31,7 @@ export async function GET(
     const canViewAll =
       hasPermission(session.role, "leads:view_all") ||
       hasPermission(session.role, "leads:view_team");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
     const isStaff = !canViewAll;
     const { id } = await params;
 
@@ -135,7 +137,7 @@ export async function PATCH(
 
     const existing = await db.lead.findFirst({
       where: { id, companyId: session.companyId },
-      select: { id: true, assignedTherapistId: true, assignedAgentName: true },
+      select: { id: true, status: true, assignedTherapistId: true, assignedAgentName: true },
     });
     if (!existing) {
       return NextResponse.json({ error: `Lead ${id} not found.` }, { status: 404 });
@@ -168,6 +170,7 @@ export async function PATCH(
       const targetUser = await db.user.findFirst({
         where: {
           companyId: session.companyId,
+          isActive: true,
           ...(data.assignedAgentId ? { id: data.assignedAgentId } : { name: data.assignedAgent }),
         },
         select: { id: true, name: true },
@@ -182,7 +185,25 @@ export async function PATCH(
       nextAssignedName = targetUser.name;
     }
 
-    const nextStage = data.stage || data.status;
+    const nextStageRaw = data.stage || data.status;
+    let nextStage: string | undefined;
+    if (nextStageRaw !== undefined) {
+      const transition = validateStageTransition({
+        fromStage: existing.status,
+        toStage: nextStageRaw,
+        lostReason: data.lost_reason,
+      });
+      if (!transition.allowed || !transition.canonicalTo) {
+        return NextResponse.json(
+          {
+            error: transition.error || "Invalid stage transition.",
+            code: transition.noOp ? "STAGE_UNCHANGED" : "INVALID_TRANSITION",
+          },
+          { status: 400 }
+        );
+      }
+      nextStage = transition.canonicalTo;
+    }
 
     const result = await db.lead.updateMany({
       where: { id, companyId: session.companyId },

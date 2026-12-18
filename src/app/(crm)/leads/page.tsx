@@ -67,6 +67,7 @@ import { DuplicateWarningDialog } from "@/components/dashboard/duplicate-warning
 import { LeadSidePanel } from "@/components/dashboard/lead-side-panel";
 import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-modal";
 import { toE164, normalizePhone } from "@/lib/utils/phone-normalize";
+import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 import { canExportLeads } from "@/lib/auth/rbac";
 import { toast } from "sonner";
 
@@ -224,6 +225,9 @@ export default function LeadsPipelinePage() {
   const handleAdvanceStage = async (leadId: string, nextStage: LeadStage) => {
     const currentLead = leads.find((l) => l.id === leadId);
     if (!currentLead) return;
+    if (normalizeLeadStage(currentLead.status) === normalizeLeadStage(nextStage)) {
+      return;
+    }
 
     if (nextStage === "Lost") {
       setLeadPendingLost(currentLead);
@@ -232,6 +236,7 @@ export default function LeadsPipelinePage() {
     }
 
     const res = await store.moveLeadStage(leadId, nextStage, activeAgent.name, activeAgent.userRole);
+    if (res.noOp) return;
     if (res.success) {
       toast.success(`Stage Advanced to ${nextStage}`, {
         description: `${currentLead.name} progressed to ${nextStage}.`,

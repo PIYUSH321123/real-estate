@@ -9,6 +9,7 @@ import {
   Share2,
 } from "lucide-react";
 import { Lead, LeadStage, ALL_LEAD_STAGES } from "@/types/real-estate";
+import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -148,14 +149,16 @@ export function LeadKanbanCard({
               <DropdownMenuLabel className="text-[10px] font-bold uppercase text-[#5B6B65] px-2 py-1">
                 Move Stage
               </DropdownMenuLabel>
-              {ALL_LEAD_STAGES.filter((s) => s !== lead.status).map((stage) => (
+              {ALL_LEAD_STAGES.filter(
+                (stage) => normalizeLeadStage(stage) !== normalizeLeadStage(lead.status)
+              ).map((stage) => (
                 <DropdownMenuItem
                   key={stage}
-                  onSelect={() => onAdvanceStage(lead.id, stage)}
-                  onClick={(e) => {
+                  onSelect={(e) => {
                     e.stopPropagation();
                     onAdvanceStage(lead.id, stage);
                   }}
+                  onClick={(e) => e.stopPropagation()}
                   className="text-xs font-semibold py-2 px-2.5 rounded-lg hover:bg-[#E6F4F1] hover:text-[#0F766E] cursor-pointer text-[#14211C] transition-colors flex items-center justify-between"
                 >
                   <span>{stage}</span>

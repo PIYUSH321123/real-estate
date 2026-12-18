@@ -38,6 +38,7 @@ import {
 } from "@/lib/utils/slugify";
 import { toast } from "sonner";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
+import { validateStageTransition } from "@/lib/services/lead-stage-rules";
 import { ComplianceGateService, GateEvaluationResult } from "@/lib/services/compliance-gate";
 
 export interface WhatsAppMessageItem {
@@ -76,7 +77,7 @@ const EMPTY_COMPLIANCE_STATS: ComplianceStats = {
   optOutsMtd: 0,
   aiAnswerRatePct: 0,
   blockRatePct: 0,
-  numberHealth: "Good",
+  numberHealth: "No numbers",
   isSpamPaused: false,
 };
 
@@ -579,17 +580,24 @@ class CrmStore {
     actorRole: UserRole = "SALES_AGENT",
     lostReason?: string,
     lostFeedback?: string
-  ): Promise<{ success: boolean; lead?: Lead; message?: string }> {
+  ): Promise<{ success: boolean; noOp?: boolean; lead?: Lead; message?: string }> {
     const existingLead = this.leads.find((l) => l && l.id === leadId);
     if (!existingLead) {
       return { success: false, message: "Lead not found" };
     }
-    if (newStage === "Lost" && !lostReason) {
+    const transition = validateStageTransition({
+      fromStage: existingLead.status,
+      toStage: newStage,
+      lostReason,
+    });
+    if (!transition.allowed || !transition.canonicalTo) {
       return {
         success: false,
-        message: "A lost reason is mandatory when marking a lead as Lost.",
+        noOp: transition.noOp,
+        message: transition.error,
       };
     }
+    const resolvedTargetStage = transition.canonicalTo;
 
     const res = await this.executeWithRollback<{ lead?: { id: string; status: string; lostReason?: string | null } }>({
       errorTitle: "Failed to update lead stage",
@@ -603,7 +611,7 @@ class CrmStore {
         const lead = this.leads.find((l) => l && l.id === leadId);
         if (lead) {
           const prevStage = lead.status;
-          lead.status = newStage;
+          lead.status = resolvedTargetStage;
           if (lostReason) lead.lostReason = lostReason;
           if (lostFeedback) lead.lostFeedback = lostFeedback;
           const scoreResult = calculateLeadScore(lead);
@@ -612,7 +620,7 @@ class CrmStore {
           lead.scoreReason = scoreResult.reason;
           lead.updatedAt = new Date().toISOString();
 
-          if (newStage === "Booked / Won" || newStage === "Won" || newStage === "Booking") {
+          if (resolvedTargetStage === "Booked / Won") {
             const existingDeal = this.deals.find((d) => d && d.leadName === lead.name);
             if (!existingDeal) {
               this.addDeal({
@@ -634,8 +642,8 @@ class CrmStore {
           this.addActivity({
             leadId: lead.id,
             type: "stage_change",
-            title: `Moved to ${newStage}`,
-            description: `Lead moved from "${prevStage}" to "${newStage}" by ${actorName}${lostReason ? ` (${lostReason})` : ""}.`,
+            title: `Moved to ${resolvedTargetStage}`,
+            description: `Lead moved from "${prevStage}" to "${resolvedTargetStage}" by ${actorName}${lostReason ? ` (${lostReason})` : ""}.`,
             createdByName: actorName,
           });
 
@@ -644,9 +652,9 @@ class CrmStore {
             type: "system_log",
             channel: "system",
             content:
-              newStage === "Lost"
+              resolvedTargetStage === "Lost"
                 ? `Deal marked as Lost by ${actorName}. Reason: ${lostReason || "Unspecified"}`
-                : `Lead stage progressed from "${prevStage}" to "${newStage}" by ${actorName}.`,
+                : `Lead stage progressed from "${prevStage}" to "${resolvedTargetStage}" by ${actorName}.`,
             authorName: actorName,
           });
 
@@ -657,7 +665,7 @@ class CrmStore {
             actorId: actorName,
             actorName,
             actorRole,
-            changes: { stage: { from: prevStage, to: newStage } },
+            changes: { stage: { from: prevStage, to: resolvedTargetStage } },
           });
         }
 
@@ -674,7 +682,7 @@ class CrmStore {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            newStage,
+            newStage: resolvedTargetStage,
             ...(lostReason ? { lostReason } : {}),
             ...(lostFeedback ? { lostFeedback } : {}),
           }),
@@ -1352,13 +1360,31 @@ class CrmStore {
     const aiAnswerRatePct =
       this.calls.length > 0 ? Math.round((answeredCalls / this.calls.length) * 100) : 0;
 
+    const activeRoutesCount = this.numberRoutes.filter(
+      (r) => r.status === "Active" || r.status === "Configured"
+    ).length;
+    const hasHealthSignal = totalEvaluated > 0 || this.calls.length > 0;
+
     return {
       leadsWithCallConsentPct: consentPct,
+      leadsWithCallConsentCount: leadsWithConsent,
+      totalLeads,
       callsBlockedMtd: blockedCount,
       optOutsMtd: optOutCount,
       aiAnswerRatePct,
+      answeredCalls,
+      totalCalls: this.calls.length,
       blockRatePct,
-      numberHealth: totalEvaluated === 0 ? "Good" : blockRatePct > 15 ? "Warning" : "Good",
+      totalEvaluations: totalEvaluated,
+      configuredNumbersCount: activeRoutesCount,
+      numberHealth:
+        activeRoutesCount === 0
+          ? "No numbers"
+          : !hasHealthSignal
+          ? "No telemetry"
+          : blockRatePct > 15
+          ? "Warning"
+          : "Good",
       isSpamPaused: this.complianceStats.isSpamPaused || false,
     };
   }
@@ -2282,8 +2308,11 @@ class CrmStore {
   async createReferral(input: {
     referrerName: string;
     relation: string;
+    mobile: string;
+    pan?: string;
+    upiId?: string;
+    consentGranted: true;
     rewardAmount?: string;
-    rewardStatus?: "No reward yet" | "Due" | "Paid";
   }): Promise<Referral | null> {
     const optimisticId = generateUuid();
     const res = await this.executeWithRollback<{ referral?: Referral }>({
@@ -2294,10 +2323,11 @@ class CrmStore {
           id: optimisticId,
           referrerName: input.referrerName,
           relation: input.relation,
+          consentGranted: true,
           leadsSent: 0,
           closedDeals: 0,
           rewardAmount: input.rewardAmount || "₹0",
-          rewardStatus: input.rewardStatus || "No reward yet",
+          rewardStatus: "No reward yet",
         };
         this.referrals = [rec, ...this.referrals];
         return () => {
@@ -2322,13 +2352,15 @@ class CrmStore {
     return res.payload?.referral || this.referrals[0] || null;
   }
 
-  async payReferralReward(id: string): Promise<boolean> {
+  async payReferralReward(id: string, paymentReference: string): Promise<boolean> {
     const res = await this.executeWithRollback<{ referral?: Referral }>({
       errorTitle: "Failed to update referral payout",
       applyOptimistic: () => {
         const prev = this.referrals.map((r) => ({ ...r }));
         this.referrals = this.referrals.map((r) =>
-          r.id === id ? { ...r, rewardStatus: "Paid" as const } : r
+          r.id === id
+            ? { ...r, rewardStatus: "Paid" as const, paymentReference }
+            : r
         );
         return () => {
           this.referrals = prev;
@@ -2338,7 +2370,7 @@ class CrmStore {
         fetch("/api/referrals", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, rewardStatus: "Paid" }),
+          body: JSON.stringify({ action: "settle_one", id, paymentReference }),
         }),
       onSuccess: (payload) => {
         if (payload?.referral) {
