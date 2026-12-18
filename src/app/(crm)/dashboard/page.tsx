@@ -129,7 +129,7 @@ export default function DashboardPage() {
   const [leadBhk, setLeadBhk] = React.useState("")
   const [leadLocality, setLeadLocality] = React.useState("")
   const [leadBudget, setLeadBudget] = React.useState("")
-  const [leadSource, setLeadSource] = React.useState<LeadSource>("Facebook Ad")
+  const [leadSource, setLeadSource] = React.useState<LeadSource>("Walk-in")
   const [leadAssignedAgent, setLeadAssignedAgent] = React.useState("")
 
   // Compare overlay toggle in chart
@@ -166,6 +166,7 @@ export default function DashboardPage() {
       await crmStore.syncFromServer(true)
       setLeadName("")
       setLeadMobile("")
+      setLeadSource("Walk-in")
       setLeadAssignedAgent("")
       setAddLeadOpen(false)
       toast.success("Lead Created Successfully", {
@@ -1439,6 +1440,7 @@ export default function DashboardPage() {
                       <SelectItem value="MagicBricks">MagicBricks</SelectItem>
                       <SelectItem value="WhatsApp">WhatsApp</SelectItem>
                       <SelectItem value="Website">Website</SelectItem>
+                      <SelectItem value="Referral">Referral</SelectItem>
                       <SelectItem value="Walk-in">Walk-in</SelectItem>
                     </SelectContent>
                   </Select>

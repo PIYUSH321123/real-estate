@@ -66,6 +66,8 @@ const PUBLIC_API_EXACT_PATHS = new Set([
   "/api/otp/verify",
   "/api/me",
   "/api/public/inquiry",
+  "/api/public/consent",
+  "/api/documents/upload",
 ]);
 
 function isPublicApiRequest(pathname: string, method: string): boolean {
@@ -267,7 +269,12 @@ export default async function proxy(req: NextRequest) {
     const sessionCookie = req.cookies.get("session")?.value;
     const verifiedSession = await verifyJwtCookie(sessionCookie, jwtSecret);
 
-    if (isLoginPage && verifiedSession?.userId) {
+    if (
+      isLoginPage &&
+      verifiedSession?.userId &&
+      !url.searchParams.has("redirect") &&
+      url.searchParams.get("reauth") !== "1"
+    ) {
       return NextResponse.redirect(new URL("/dashboard", req.url));
     }
 

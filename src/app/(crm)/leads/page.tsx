@@ -126,7 +126,7 @@ export default function LeadsPipelinePage() {
   const [leadTimeline, setLeadTimeline] = React.useState<"immediate" | "3_months" | "6_months">("immediate");
   const [leadPurpose, setLeadPurpose] = React.useState<"end_use" | "investment">("end_use");
   const [leadLoanNeeded, setLeadLoanNeeded] = React.useState(true);
-  const [leadSource, setLeadSource] = React.useState<LeadSource>("Facebook Ad");
+  const [leadSource, setLeadSource] = React.useState<LeadSource>("Walk-in");
   const [leadAgentOverride, setLeadAgentOverride] = React.useState<string | null>(null);
   const leadAgent = leadAgentOverride ?? activeAgent.name;
   const setLeadAgent = setLeadAgentOverride;
@@ -373,6 +373,7 @@ export default function LeadsPipelinePage() {
     setLeadMobile("");
     setLeadEmail("");
     setLeadNotes("");
+    setLeadSource("Walk-in");
     setFuzzySuggestions([]);
     setAddDialogOpen(false);
   };

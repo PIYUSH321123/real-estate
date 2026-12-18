@@ -157,6 +157,37 @@ export default function LeadDetailPage() {
 
   // AI Next Action Trigger
   const [executedAction, setExecutedAction] = React.useState(false);
+  const [sendingConsentReq, setSendingConsentReq] = React.useState(false);
+  const [lastConsentLink, setLastConsentLink] = React.useState<string | null>(null);
+
+  const handleRequestConsent = async () => {
+    if (!lead || sendingConsentReq) return;
+    setSendingConsentReq(true);
+    try {
+      const res = await fetch(`/api/leads/${encodeURIComponent(lead.id)}/consent-request`, {
+        method: "POST",
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(payload.error || "Unable to create consent request");
+        return;
+      }
+      if (payload.consentUrl) {
+        setLastConsentLink(payload.consentUrl);
+        if (typeof navigator !== "undefined" && navigator.clipboard) {
+          await navigator.clipboard.writeText(payload.consentUrl).catch(() => {});
+        }
+      }
+      toast.success("Consent Request Link Ready", {
+        description: "Link copied to clipboard and logged in activity timeline.",
+      });
+      refreshChatterAndActivities();
+    } catch {
+      toast.error("Network error creating consent request");
+    } finally {
+      setSendingConsentReq(false);
+    }
+  };
   const handleDoItForMe = async () => {
     if (!lead) return;
     const saved = await gharsetuStore.createChatterMessage({
@@ -675,15 +706,48 @@ export default function LeadDetailPage() {
                     </div>
                   </div>
 
-                  <p className="text-[11px] text-[#5B6B65] pt-0.5">
-                    {callConsent?.status === "Verified"
-                      ? `Opt-in recorded via ${callConsent.source || "CRM consent record"}${
-                          callConsent.timestamp
-                            ? ` on ${new Date(callConsent.timestamp).toLocaleString("en-IN")}`
-                            : ""
-                        }${callConsent.ip ? `. IP: ${callConsent.ip}` : ""}.`
-                      : callConsent?.reason || "No valid consent captured on file."}
-                  </p>
+                  {callConsent?.status === "Verified" ? (
+                    <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-[#14211C] space-y-1">
+                      <p>
+                        Opt-in captured via <b>{callConsent.source || "stored CRM consent"}</b>
+                        {callConsent.timestamp
+                          ? ` on ${new Date(callConsent.timestamp).toLocaleString("en-IN")}`
+                          : ""}
+                        {callConsent.url ? ` · Form ID: ${callConsent.url}` : ""}
+                        {callConsent.ip ? ` · IP: ${callConsent.ip}` : ""}
+                        {callConsent.consentId ? ` · Record ID: ${callConsent.consentId}` : ""}.
+                      </p>
+                      <p className="text-[#5B6B65]">
+                        Customer can opt-out at any time by replying STOP.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-[11px] text-amber-900">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold">
+                          No consent captured. Request consent before calling
+                        </p>
+                        {callConsent?.status !== "Missing" && callConsent?.reason && (
+                          <p className="text-amber-800">{callConsent.reason}</p>
+                        )}
+                        {lastConsentLink && (
+                          <p className="font-mono text-[10px] text-[#0F766E] break-all">
+                            Consent Link: {lastConsentLink}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={sendingConsentReq}
+                        onClick={handleRequestConsent}
+                        className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs font-semibold shrink-0 cursor-pointer"
+                      >
+                        <Send className="size-3.5 mr-1.5" />
+                        {sendingConsentReq ? "Generating..." : "Send consent request"}
+                      </Button>
+                    </div>
+                  )}
                 </>
               );
             })()}
