@@ -1,26 +1,13 @@
 "use client"
 
 import * as React from "react"
-import { useRouter, useParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import {
-  BadgePercent,
   Bell,
   Building2,
-  CalendarCheck,
-  Coins,
-  FileText,
   Flame,
-  Globe,
-  Home,
-  LayoutDashboard,
-  ListTodo,
-  MessageSquare,
-  Phone,
   Plus,
   Search,
-  Sparkles,
-  Users,
-  Zap,
 } from "lucide-react"
 
 import {
@@ -29,8 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { crmStore as gharsetuStore } from "@/lib/store/crm-store"
+import { SITE_CONFIG } from "@/config/site-config"
+import { getAllCrmNavItems } from "@/config/crm-nav"
 
 interface CommandPaletteProps {
   open: boolean
@@ -39,8 +27,6 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const router = useRouter()
-  const params = useParams()
-  const companySlug = (Array.isArray(params.company) ? params.company[0] : params.company) || "demo"
 
   const [query, setQuery] = React.useState("")
 
@@ -88,20 +74,15 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   ).slice(0, 3)
 
   const quickPages = [
-    { title: "Dashboard Overview", url: `/dashboard`, icon: LayoutDashboard },
-    { title: "Leads & Kanban Pipeline", url: `/leads`, icon: Users },
-    { title: "Agent Follow-up Tracker", url: `/follow-ups`, icon: ListTodo },
+    ...getAllCrmNavItems(),
     { title: "Notification Center", url: `/notifications`, icon: Bell },
-    { title: "Property Catalog", url: `/properties`, icon: Building2 },
-    { title: "Site Visits Route Planner", url: `/site-visits`, icon: CalendarCheck },
-    { title: "Loan & EMI Calculator", url: `/loan-emi`, icon: BadgePercent },
   ].filter((p) => !query || p.title.toLowerCase().includes(query.toLowerCase()))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[560px] p-0 overflow-hidden bg-white border border-[#E3E7E4] shadow-2xl rounded-2xl">
         <DialogHeader className="sr-only">
-          <DialogTitle>Search Gharsetu CRM</DialogTitle>
+          <DialogTitle>Search {SITE_CONFIG.brandName}</DialogTitle>
         </DialogHeader>
 
         {/* Input Bar */}

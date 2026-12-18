@@ -1,25 +1,17 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { handleSmartCall } from "@/lib/utils/contact-actions"
 import {
   ArrowLeft,
-  Calendar,
-  Check,
-  CheckCircle2,
-  Clock,
-  Flame,
-  MessageSquare,
+  LayoutDashboard,
   Mic,
-  Navigation,
   Phone,
-  Plus,
   Radio,
-  Send,
+  Settings,
   Sparkles,
-  Square,
-  Zap,
 } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
@@ -94,6 +86,24 @@ export default function MobileAgentAppPage() {
 
   return (
     <div className="flex-1 p-6 md:p-8 bg-[#ECEFED] min-h-screen text-[#14211C] flex flex-col items-center justify-center gap-6">
+      {/* Shared Workspace Quick Links */}
+      <div className="w-full max-w-2xl flex items-center justify-between text-xs text-[#5B6B65]">
+        <Link
+          href="/dashboard"
+          className="inline-flex items-center gap-1.5 font-semibold text-[#0F766E] hover:underline"
+        >
+          <LayoutDashboard className="size-3.5" />
+          Dashboard
+        </Link>
+        <Link
+          href="/settings"
+          className="inline-flex items-center gap-1.5 font-semibold text-[#0F766E] hover:underline"
+        >
+          <Settings className="size-3.5" />
+          Settings
+        </Link>
+      </div>
+
       {/* Description header */}
       <div className="text-center max-w-md">
         <h1 className="text-2xl font-bold text-[#14211C]">

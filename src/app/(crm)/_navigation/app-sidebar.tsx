@@ -3,30 +3,8 @@
 import * as React from "react"
 import Link from "next/link"
 import {
-    BadgePercent,
-    BarChart3,
-    Bot,
-    Building2,
-    CalendarCheck,
     ChevronDown,
     ChevronRight,
-    Coins,
-    Database,
-    FileText,
-    Gift,
-    Globe,
-    Handshake,
-    History,
-    LayoutDashboard,
-    ListTodo,
-    MessageSquare,
-    PhoneCall,
-    Settings,
-    ShieldCheck,
-    Smartphone,
-    Sparkles,
-    Users,
-    Zap,
 } from "lucide-react"
 
 import { NavUser } from "@/app/(crm)/_navigation/nav-user"
@@ -56,147 +34,10 @@ import { MetricsService } from "@/lib/services/metrics-service"
 import { useActiveAgent } from "@/hooks/use-active-agent"
 import { canAccessSidebarModule } from "@/lib/auth/rbac"
 import { SITE_CONFIG } from "@/config/site-config"
+import { CRM_SIDEBAR_GROUPS, CRM_UTILITY_NAV } from "@/config/crm-nav"
 import { UserRole } from "@/types/real-estate"
 
-interface NavItem {
-    title: string
-    url: string
-    icon: React.ComponentType<{ className?: string }>
-    badge?: string
-}
-
-interface NavGroup {
-    id: string
-    label: string
-    items: NavItem[]
-}
-
-const SIDEBAR_GROUPS: NavGroup[] = [
-    {
-        id: "sales",
-        label: "Sales",
-        items: [
-            {
-                title: "Dashboard",
-                url: "/dashboard",
-                icon: LayoutDashboard,
-            },
-            {
-                title: "Leads & Pipeline",
-                url: "/leads",
-                icon: Users,
-            },
-            {
-                title: "Follow-ups",
-                url: "/follow-ups",
-                icon: ListTodo,
-            },
-            {
-                title: "Site Visits",
-                url: "/site-visits",
-                icon: CalendarCheck,
-            },
-            {
-                title: "Calls",
-                url: "/calls",
-                icon: PhoneCall,
-            },
-            {
-                title: "AI Voice Agent",
-                url: "/ai-voice",
-                icon: Bot,
-            },
-            {
-                title: "WhatsApp",
-                url: "/whatsapp",
-                icon: MessageSquare,
-            },
-        ],
-    },
-    {
-        id: "inventory",
-        label: "Inventory",
-        items: [
-            {
-                title: "Properties",
-                url: "/properties",
-                icon: Building2,
-            },
-            {
-                title: "Smart Matches",
-                url: "/smart-matches",
-                icon: Sparkles,
-            },
-            {
-                title: "Co-broking",
-                url: "/co-broking",
-                icon: Handshake,
-            },
-            {
-                title: "Website",
-                url: "/website",
-                icon: Globe,
-            },
-        ],
-    },
-    {
-        id: "finance",
-        label: "Finance & Docs",
-        items: [
-            {
-                title: "Loans & EMI",
-                url: "/loan-emi",
-                icon: BadgePercent,
-            },
-            {
-                title: "Commissions",
-                url: "/commissions",
-                icon: Coins,
-            },
-            {
-                title: "Documents",
-                url: "/documents",
-                icon: FileText,
-            },
-            {
-                title: "Referrals",
-                url: "/referrals",
-                icon: Gift,
-            },
-        ],
-    },
-    {
-        id: "insights",
-        label: "Insights & Admin",
-        items: [
-            {
-                title: "Lead Sources",
-                url: "/lead-sources",
-                icon: Zap,
-            },
-            {
-                title: "Team & Reports",
-                url: "/team-reports",
-                icon: BarChart3,
-            },
-            {
-                title: "Activity Audit",
-                url: "/activity-management",
-                icon: History,
-            },
-            {
-                title: "Compliance",
-                url: "/compliance",
-                icon: ShieldCheck,
-            },
-            {
-                title: "Data & Backup",
-                url: "/data-backup",
-                icon: Database,
-            },
-        ],
-    },
-]
+const SIDEBAR_GROUPS = CRM_SIDEBAR_GROUPS
 
 export function AppSidebar({
     ...props
@@ -392,37 +233,42 @@ export function AppSidebar({
                     {/* Bottom Utility Group */}
                     <SidebarGroup className="mt-2 pt-2 border-t border-[#17564D]/40 p-0">
                         <SidebarMenu className="gap-0.5">
-                            {/* Settings */}
-                            <SidebarMenuItem>
-                                <SidebarMenuButton
-                                    asChild
-                                    className={`rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-all ${
-                                        pathname.includes("/settings")
-                                            ? "bg-[#17564D] text-white font-semibold"
-                                            : "text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
-                                    }`}
-                                >
-                                    <Link href="/settings" className="flex items-center gap-2.5">
-                                        <Settings className="size-4 shrink-0 text-[#A7D7CD]" />
-                                        <span className="truncate group-data-[collapsible=icon]:hidden">Settings</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-
-                            {/* Mobile App */}
-                            <SidebarMenuItem>
-                                <SidebarMenuButton
-                                    asChild
-                                    className="rounded-lg px-2.5 py-1.5 text-[13px] text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
-                                >
-                                    <Link href="/mobile-agent" className="flex items-center gap-2.5">
-                                        <Smartphone className="size-4 shrink-0 text-[#F59E0B]" />
-                                        <span className="truncate group-data-[collapsible=icon]:hidden">
-                                            Agent Mobile App
-                                        </span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
+                            {CRM_UTILITY_NAV.map((item) => {
+                                const Icon = item.icon
+                                const isActive = pathname === item.url || pathname.startsWith(`${item.url}/`)
+                                const isMobileItem = item.url === "/mobile-agent"
+                                return (
+                                    <SidebarMenuItem key={item.url}>
+                                        <SidebarMenuButton
+                                            asChild
+                                            isActive={isActive}
+                                            className={`rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-all relative ${
+                                                isActive
+                                                    ? "bg-[#17564D] text-white font-semibold shadow-xs"
+                                                    : "text-[#CFE3DE] hover:bg-[#17564D]/50 hover:text-white"
+                                            }`}
+                                        >
+                                            <Link href={item.url} className="flex items-center gap-2.5">
+                                                {isActive && (
+                                                    <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-[#5EEAD4] rounded-r" />
+                                                )}
+                                                <Icon
+                                                    className={`size-4 shrink-0 ${
+                                                        isMobileItem
+                                                            ? "text-[#F59E0B]"
+                                                            : isActive
+                                                            ? "text-[#5EEAD4]"
+                                                            : "text-[#A7D7CD]"
+                                                    }`}
+                                                />
+                                                <span className="truncate group-data-[collapsible=icon]:hidden">
+                                                    {item.title}
+                                                </span>
+                                            </Link>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                )
+                            })}
                         </SidebarMenu>
                     </SidebarGroup>
                 </SidebarContent>
