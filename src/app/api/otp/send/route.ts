@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import twilio from "twilio";
 import db from "@/lib/db";
+import { checkScopedRateLimit } from "@/lib/rate-limit";
 import {
   getClientIp,
   hashOtpCode,
@@ -28,6 +29,42 @@ export async function POST(req: NextRequest) {
 
     const phoneE164 = normalized.e164;
     const ipAddress = getClientIp(req);
+
+    // Distributed pre-DB rate limit across IP + phone
+    const [ipEdgeLimit, phoneEdgeLimit] = await Promise.all([
+      checkScopedRateLimit({
+        scope: "otp_send:ip",
+        key: ipAddress,
+        ipAddress,
+        maxAttempts: OTP_RATE_LIMIT_MAX_SENDS * 2,
+        windowMinutes: OTP_RATE_LIMIT_WINDOW_MINUTES,
+      }),
+      checkScopedRateLimit({
+        scope: "otp_send:phone",
+        key: phoneE164,
+        ipAddress,
+        maxAttempts: OTP_RATE_LIMIT_MAX_SENDS,
+        windowMinutes: OTP_RATE_LIMIT_WINDOW_MINUTES,
+      }),
+    ]);
+
+    if (!ipEdgeLimit.allowed || !phoneEdgeLimit.allowed) {
+      const retryAfter = Math.max(
+        ipEdgeLimit.retryAfterSeconds,
+        phoneEdgeLimit.retryAfterSeconds,
+        60
+      );
+      return NextResponse.json(
+        {
+          error: `Too many OTP requests. Please wait ${Math.ceil(retryAfter / 60)} minute(s).`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfter) },
+        }
+      );
+    }
+
     const windowStart = new Date(Date.now() - OTP_RATE_LIMIT_WINDOW_MINUTES * 60 * 1000);
 
     // Rate-limit sends per phone (3 per 10 minutes)

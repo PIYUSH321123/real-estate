@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { checkScopedRateLimit, extractTrustedClientIp } from "@/lib/rate-limit";
 import {
   PUBLIC_PROPERTY_STATUSES,
   resolvePublicPropertyTenant,
@@ -8,6 +9,21 @@ import {
 
 export async function GET(req: NextRequest) {
   try {
+    const ipAddress = extractTrustedClientIp((name) => req.headers.get(name));
+    const rate = await checkScopedRateLimit({
+      scope: "public_properties_get",
+      key: ipAddress,
+      ipAddress,
+      maxAttempts: 60,
+      windowMinutes: 1,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Please slow down." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds || 60) } }
+      );
+    }
+
     const tenant = await resolvePublicPropertyTenant(req);
     if (!tenant) {
       return NextResponse.json(

@@ -1,11 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
+import { checkScopedRateLimit, extractTrustedClientIp } from "@/lib/rate-limit";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const ipAddress = extractTrustedClientIp((name) => req.headers.get(name));
+    const rate = await checkScopedRateLimit({
+      scope: "public_agent_site_get",
+      key: ipAddress,
+      ipAddress,
+      maxAttempts: 60,
+      windowMinutes: 1,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again shortly." },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds || 60) } }
+      );
+    }
+
     const { slug } = await context.params;
     const normalized = decodeURIComponent(slug).toLowerCase().trim();
 
@@ -16,6 +32,7 @@ export async function GET(
         name: true,
         email: true,
         phone: true,
+        isActive: true,
         miniSiteSlug: true,
         miniSiteTemplate: true,
         miniSiteHeadline: true,
@@ -24,7 +41,7 @@ export async function GET(
       },
     });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       return NextResponse.json({ error: "Agent mini-site not found" }, { status: 404 });
     }
 
