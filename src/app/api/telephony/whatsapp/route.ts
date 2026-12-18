@@ -10,6 +10,7 @@ import {
   WHATSAPP_APPROVED_TEMPLATES,
   type ApprovedWhatsAppTemplateId,
 } from "@/lib/services/telephony-service";
+import { evaluateServerCompliance } from "@/lib/services/compliance-server";
 
 const whatsappTemplateSchema = z
   .object({
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Enforce opt-in consent & check opt-out list
+    // Enforce opt-in consent, opt-out list, and full server compliance gate (Consent + DND + window)
     if (lead.whatsappOptIn !== true) {
       return NextResponse.json(
         { success: false, error: "Lead has not opted in to WhatsApp messages." },
@@ -102,17 +103,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const optOut = await db.optOut.findFirst({
-      where: {
-        companyId: session.companyId,
-        phoneE164: leadPhoneE164,
-        channels: { hasSome: ["whatsapp", "all"] },
-      },
-      select: { id: true },
+    const compliance = await evaluateServerCompliance({
+      companyId: session.companyId,
+      phoneE164: leadPhoneE164,
+      contactId: lead.id,
+      contactName: lead.name,
+      leadId: lead.id,
+      channel: "whatsapp",
+      purpose: "service",
+      triggeredBy: `WhatsApp Template (${parsed.data.templateId})`,
     });
-    if (optOut) {
+    if (!compliance.allowed) {
       return NextResponse.json(
-        { success: false, error: "Lead has opted out of WhatsApp communications." },
+        {
+          success: false,
+          code: compliance.decision === "Deferred" ? "COMPLIANCE_DEFERRED" : "COMPLIANCE_BLOCKED",
+          error: compliance.reason,
+          checks: compliance.checks,
+        },
         { status: 403 }
       );
     }

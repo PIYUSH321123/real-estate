@@ -5,7 +5,13 @@ import {
   ComplianceGateService,
   GateEvaluationResult,
 } from "@/lib/services/compliance-gate";
-import { checkDndStatus } from "@/lib/services/dnd-provider";
+import { checkDndStatus, isExternalNdncWired } from "@/lib/services/dnd-provider";
+import {
+  ConsentResolution,
+  DndResolution,
+  resolveConsentStatus,
+  resolveDndStatus,
+} from "@/lib/services/consent-status";
 import { ComplianceChannel, CompliancePurpose, ConsentRecord, OptOutRecord } from "@/types/compliance";
 
 export interface ServerComplianceParams {
@@ -19,6 +25,7 @@ export interface ServerComplianceParams {
   triggeredBy: string;
   dltTemplateId?: string;
   persistLog?: boolean;
+  overrideIstHour?: number;
 }
 
 /**
@@ -48,8 +55,9 @@ export async function evaluateServerCompliance(
       contactId: params.contactId || "",
       phone_e164: c.phoneE164,
       channel: ((c.channels && c.channels[0]) as ConsentRecord["channel"]) || "call",
+      channels: (c.channels as ConsentRecord["channels"]) || ["call"],
       purpose: (c.purpose as ConsentRecord["purpose"]) || "service",
-      source: "database",
+      source: c.url ? c.url : "database",
       status: "active",
       proof: {
         text_version: c.textVersion,
@@ -162,6 +170,7 @@ export async function evaluateServerCompliance(
     leadPastMessagesToday,
     dltTemplateId: params.dltTemplateId,
     evaluatedAt: now,
+    overrideIstHour: params.overrideIstHour,
   });
 
   if (params.persistLog !== false) {
@@ -182,4 +191,118 @@ export async function evaluateServerCompliance(
   }
 
   return evaluation;
+}
+
+export interface LeadComplianceSnapshot {
+  call: ConsentResolution;
+  whatsapp: ConsentResolution;
+  dnd: DndResolution;
+}
+
+/**
+ * Computes live per-lead compliance state using the exact same single source of truth
+ * (`resolveConsentStatus` + `checkDndStatus` + `resolveDndStatus`) used by all outbound channels.
+ */
+export async function evaluateLeadComplianceSnapshot(params: {
+  companyId: string;
+  phoneE164: string;
+  contactId?: string | null;
+  purpose?: CompliancePurpose;
+}): Promise<LeadComplianceSnapshot> {
+  const normalizedPhone = params.phoneE164 ? toE164(params.phoneE164) : "";
+  const purpose = params.purpose || "service";
+
+  let consentsLookupFailed = false;
+  let optOutsLookupFailed = false;
+  let consents: ConsentRecord[] = [];
+  let optOuts: OptOutRecord[] = [];
+
+  try {
+    const dbConsents = normalizedPhone
+      ? await db.consent.findMany({
+          where: { companyId: params.companyId, phoneE164: normalizedPhone },
+          orderBy: { capturedAt: "desc" },
+        })
+      : [];
+    consents = dbConsents.map((c) => ({
+      id: c.id,
+      contactId: params.contactId || "",
+      phone_e164: c.phoneE164,
+      channel: ((c.channels && c.channels[0]) as ConsentRecord["channel"]) || "call",
+      channels: (c.channels as ConsentRecord["channels"]) || ["call"],
+      purpose: (c.purpose as ConsentRecord["purpose"]) || "service",
+      source: c.url ? c.url : "database",
+      status: "active",
+      proof: {
+        text_version: c.textVersion,
+        url: c.url || "",
+        ip: c.ip || "",
+        timestamp: c.capturedAt.toISOString(),
+      },
+      createdAt: c.capturedAt.toISOString(),
+    }));
+  } catch (err) {
+    console.error("[ComplianceSnapshot] Failed loading consents (failing closed):", err);
+    consentsLookupFailed = true;
+  }
+
+  try {
+    const dbOptOuts = normalizedPhone
+      ? await db.optOut.findMany({
+          where: { companyId: params.companyId, phoneE164: normalizedPhone },
+          orderBy: { optedOutAt: "desc" },
+        })
+      : [];
+    optOuts = dbOptOuts.map((o) => ({
+      id: o.id,
+      phone_e164: o.phoneE164,
+      channel: ((o.channels && o.channels[0]) as OptOutRecord["channel"]) || "all",
+      scope: "tenant",
+      reason: o.reason || "opt_out",
+      createdAt: o.optedOutAt.toISOString(),
+    }));
+  } catch (err) {
+    console.error("[ComplianceSnapshot] Failed loading opt-outs (failing closed):", err);
+    optOutsLookupFailed = true;
+  }
+
+  const dndLookup = normalizedPhone
+    ? await checkDndStatus({ companyId: params.companyId, phoneE164: normalizedPhone })
+    : {
+        isDnd: true,
+        source: "internal_db",
+        reason: "Phone number missing (DND status unknown)",
+        lookupFailed: true,
+        externalChecked: false,
+      };
+
+  const dnd = resolveDndStatus({
+    dndResult: dndLookup,
+    purpose,
+    externalNdncWired: isExternalNdncWired(),
+  });
+
+  const call = resolveConsentStatus({
+    phone: normalizedPhone,
+    contactId: params.contactId || undefined,
+    channel: "call",
+    purpose,
+    consents,
+    consentsLookupFailed,
+    optOuts,
+    optOutsLookupFailed,
+  });
+
+  const whatsapp = resolveConsentStatus({
+    phone: normalizedPhone,
+    contactId: params.contactId || undefined,
+    channel: "whatsapp",
+    purpose,
+    consents,
+    consentsLookupFailed,
+    optOuts,
+    optOutsLookupFailed,
+  });
+
+  return { call, whatsapp, dnd };
 }

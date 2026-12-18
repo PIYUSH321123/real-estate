@@ -64,10 +64,17 @@ export async function POST(req: NextRequest) {
         channels: [data.channel],
         purpose: data.purpose,
         textVersion: data.proof?.text_version || "v3",
-        url: data.proof?.url || `${process.env.NEXT_PUBLIC_APP_URL || ""}/lead-form`,
+        url: data.proof?.url || null,
         ip: data.proof?.ip || null,
       },
     });
+
+    if (data.leadId && data.channel === "whatsapp") {
+      await db.lead.updateMany({
+        where: { id: data.leadId, companyId: ctx.companyId },
+        data: { whatsappOptIn: true },
+      });
+    }
 
     const canViewFullPhone = hasPermission(ctx.userRole, "phone:view_full");
     return NextResponse.json(

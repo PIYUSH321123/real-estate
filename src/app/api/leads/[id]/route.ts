@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { handleAuthError, requireRole } from "@/lib/auth/guards";
 import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
+import { canViewFullPhoneForCompany } from "@/lib/auth/phone-mask-policy";
 import { maskPhone } from "@/lib/mask";
 import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
 import { toJsonSafe } from "@/lib/serialize";
+import { evaluateLeadComplianceSnapshot } from "@/lib/services/compliance-server";
 
 export async function GET(
   _req: NextRequest,
@@ -15,7 +17,7 @@ export async function GET(
     const canViewAll =
       hasPermission(session.role, "leads:view_all") ||
       hasPermission(session.role, "leads:view_team");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
     const isStaff = !canViewAll;
     const { id } = await params;
 
@@ -72,6 +74,12 @@ export async function GET(
         ? toJsonSafe(leadRow.budgetPaise)
         : parseBudgetToPaise(leadRow.budgetDisplay || "");
     const budgetPaiseNum = Number(budgetPaiseVal) || 0;
+    const complianceSummary = await evaluateLeadComplianceSnapshot({
+      companyId: session.companyId,
+      phoneE164: rawPhone || "",
+      contactId: leadRow.contactId,
+      purpose: "service",
+    });
 
     const lead = {
       id: leadRow.id,
@@ -95,6 +103,7 @@ export async function GET(
       notes: leadRow.notes || undefined,
       createdAt: leadRow.createdAt.toISOString(),
       updatedAt: leadRow.updatedAt.toISOString(),
+      complianceSummary,
     };
 
     return NextResponse.json({

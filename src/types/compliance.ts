@@ -36,12 +36,14 @@ export interface ConsentRecord {
   contactId: string;
   phone_e164: string;
   channel: ComplianceChannel;
+  channels?: ComplianceChannel[];
   purpose: CompliancePurpose;
   status: "active" | "revoked";
   source: string;
   proof: ConsentProof;
   createdAt: string; // ISO UTC
   revokedAt?: string;
+  expiresAt?: string;
 }
 
 export interface OptOutRecord {
@@ -91,11 +93,17 @@ export interface ComplianceLog {
 
 export interface ComplianceStats {
   leadsWithCallConsentPct: number;
+  leadsWithCallConsentCount?: number;
+  totalLeads?: number;
   callsBlockedMtd: number;
   optOutsMtd: number;
   aiAnswerRatePct: number;
+  answeredCalls?: number;
+  totalCalls?: number;
   blockRatePct: number;
-  numberHealth: "Good" | "Warning" | "Paused";
+  totalEvaluations?: number;
+  configuredNumbersCount?: number;
+  numberHealth: "Good" | "Warning" | "Paused" | "No numbers" | "No telemetry";
   isSpamPaused: boolean;
 }
 
@@ -104,8 +112,9 @@ export interface NumberRouteItem {
   number: string;
   series: string;
   use: string;
-  status: "Active" | "Pending partner" | "Not set up";
+  status: "Active" | "Pending partner" | "Not set up" | "Configured";
   purpose?: "service" | "promotional" | "virtual";
+  source?: "Database Route" | "Twilio Config";
   displayNumber?: string;
   description?: string;
   dndRule?: string;

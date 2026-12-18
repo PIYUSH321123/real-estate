@@ -63,6 +63,13 @@ import { LeadChatter } from "@/components/dashboard/chatter/lead-chatter";
 import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-modal";
 import { toE164 } from "@/lib/utils/phone-normalize";
 import { matchPropertiesForLead } from "@/lib/services/property-matching";
+import {
+  resolveConsentStatus,
+  resolveDndStatus,
+  type ConsentResolution,
+  type DndResolution,
+} from "@/lib/services/consent-status";
+import { getIstDate } from "@/lib/services/compliance-gate";
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -228,16 +235,44 @@ export default function LeadDetailPage() {
     return matchPropertiesForLead(lead, gharsetuStore.properties).slice(0, 3);
   }, [lead, storeTick]);
 
-  // Consent & Compliance Info
-  const consentInfo = React.useMemo(() => {
+  // Single-source-of-truth Consent & Compliance Status (synchronized with server & outbound gates)
+  const complianceSnapshot = React.useMemo((): {
+    call: ConsentResolution;
+    whatsapp: ConsentResolution;
+    dnd: DndResolution;
+  } | null => {
     if (!lead) return null;
-    const phoneE164 = toE164(lead.mobile);
-    const rec = gharsetuStore.consents.find(
-      (c) =>
-        (toE164(c.phone_e164) === phoneE164 || c.contactId === lead.contactId) &&
-        c.status === "active"
-    );
-    return rec;
+    if (lead.complianceSummary) {
+      return {
+        call: lead.complianceSummary.call as ConsentResolution,
+        whatsapp: lead.complianceSummary.whatsapp as ConsentResolution,
+        dnd: lead.complianceSummary.dnd as DndResolution,
+      };
+    }
+    const phone = toE164(lead.mobile);
+    return {
+      call: resolveConsentStatus({
+        phone,
+        contactId: lead.contactId,
+        channel: "call",
+        purpose: "service",
+        consents: gharsetuStore.consents,
+        optOuts: gharsetuStore.optOuts,
+      }),
+      whatsapp: resolveConsentStatus({
+        phone,
+        contactId: lead.contactId,
+        channel: "whatsapp",
+        purpose: "service",
+        consents: gharsetuStore.consents,
+        optOuts: gharsetuStore.optOuts,
+      }),
+      dnd: resolveDndStatus({
+        dndResult: undefined,
+        purpose: "service",
+        externalNdncWired: false,
+      }),
+    };
   }, [lead, storeTick]);
 
   // Primary stages for the progression bar (excluding Lost)
@@ -501,48 +536,157 @@ export default function LeadDetailPage() {
 
           {/* 2. Consent & Compliance Gate Summary Card (TRAI / DPDP) */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
-              <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
-                <ShieldCheck className="size-4 text-emerald-600" />
-                <span>Affirmative Consent &amp; TRAI Compliance Proof</span>
-              </h2>
-              <span className="text-[11px] font-mono text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                Text Proof {consentInfo?.proof?.text_version || "v3"} Active
-              </span>
-            </div>
+            {(() => {
+              const callConsent = complianceSnapshot?.call;
+              const waConsent = complianceSnapshot?.whatsapp;
+              const dnd = complianceSnapshot?.dnd;
+              const ist = getIstDate();
+              const isWithinWindow = ist.hours >= 9 && ist.hours < 21;
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
-                <span className="text-[10px] text-[#5B6B65] block">AI Calling Consent</span>
-                <span className="font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
-                  <CheckCircle2 className="size-3" />
-                  Verified Active
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
-                <span className="text-[10px] text-[#5B6B65] block">WhatsApp Messaging</span>
-                <span className="font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
-                  <CheckCircle2 className="size-3" />
-                  Subscribed
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
-                <span className="text-[10px] text-[#5B6B65] block">TRAI NDNC Registry</span>
-                <span className="font-bold text-[#14211C] mt-0.5 block">
-                  Service Overridden
-                </span>
-              </div>
-              <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
-                <span className="text-[10px] text-[#5B6B65] block">Calling Window</span>
-                <span className="font-bold text-[#0F766E] mt-0.5 block">
-                  09:00 - 21:00 IST
-                </span>
-              </div>
-            </div>
+              const statusBadge = (status?: ConsentResolution["status"]) => {
+                if (status === "Verified") {
+                  return {
+                    cls: "text-emerald-700",
+                    Icon: CheckCircle2,
+                    label: "Verified",
+                  };
+                }
+                if (status === "Revoked") {
+                  return {
+                    cls: "text-rose-700",
+                    Icon: XCircle,
+                    label: "Revoked",
+                  };
+                }
+                if (status === "Expired") {
+                  return {
+                    cls: "text-amber-700",
+                    Icon: Clock,
+                    label: "Expired",
+                  };
+                }
+                return {
+                  cls: "text-amber-700",
+                  Icon: AlertTriangle,
+                  label: "Missing",
+                };
+              };
 
-            <p className="text-[11px] text-[#5B6B65] pt-0.5">
-              Opt-in captured via {consentInfo?.source || `${lead.source} digital form`}. IP: {consentInfo?.proof?.ip || "103.212.144.12"}. Customer can opt-out at any time by saying &quot;stop&quot; or texting STOP.
-            </p>
+              const callMeta = statusBadge(callConsent?.status);
+              const waMeta = statusBadge(waConsent?.status);
+              const CallIcon = callMeta.Icon;
+              const WaIcon = waMeta.Icon;
+
+              const ndncBadgeClass =
+                dnd?.ndncRegistryState === "Clear"
+                  ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                  : dnd?.ndncRegistryState === "Listed"
+                  ? "text-rose-700 bg-rose-50 border-rose-200"
+                  : "text-amber-800 bg-amber-50 border-amber-200";
+
+              return (
+                <>
+                  <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
+                    <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
+                      <ShieldCheck
+                        className={`size-4 ${
+                          callConsent?.status === "Verified" ? "text-emerald-600" : "text-amber-600"
+                        }`}
+                      />
+                      <span>Affirmative Consent &amp; TRAI Compliance Status</span>
+                    </h2>
+                    <span
+                      className={`text-[11px] font-mono font-semibold px-2 py-0.5 rounded border ${
+                        callConsent?.status === "Verified"
+                          ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                          : callConsent?.status === "Revoked"
+                          ? "text-rose-700 bg-rose-50 border-rose-200"
+                          : "text-amber-800 bg-amber-50 border-amber-200"
+                      }`}
+                    >
+                      {callConsent?.status === "Verified" && callConsent.textVersion
+                        ? `Consent ${callConsent.textVersion} Verified`
+                        : `Call Consent: ${callConsent?.status || "Missing"}`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                      <span className="text-[10px] text-[#5B6B65] block">AI Calling Consent</span>
+                      <span className={`font-bold mt-0.5 flex items-center gap-1 ${callMeta.cls}`}>
+                        <CallIcon className="size-3" />
+                        {callMeta.label}
+                      </span>
+                      <span className="text-[10px] text-[#5B6B65] mt-1 block truncate">
+                        {callConsent?.timestamp
+                          ? `${new Date(callConsent.timestamp).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })} · ${callConsent.channel}`
+                          : "Channel: call"}
+                      </span>
+                      {callConsent?.source && (
+                        <span className="text-[10px] text-[#8A9993] block truncate" title={callConsent.source}>
+                          {callConsent.source}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                      <span className="text-[10px] text-[#5B6B65] block">WhatsApp Messaging</span>
+                      <span className={`font-bold mt-0.5 flex items-center gap-1 ${waMeta.cls}`}>
+                        <WaIcon className="size-3" />
+                        {waMeta.label}
+                      </span>
+                      <span className="text-[10px] text-[#5B6B65] mt-1 block truncate">
+                        {waConsent?.timestamp
+                          ? `${new Date(waConsent.timestamp).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })} · ${waConsent.channel}`
+                          : "Channel: whatsapp"}
+                      </span>
+                      {waConsent?.source && (
+                        <span className="text-[10px] text-[#8A9993] block truncate" title={waConsent.source}>
+                          {waConsent.source}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                      <span className="text-[10px] text-[#5B6B65] block">TRAI NDNC Registry</span>
+                      <span
+                        className={`inline-block font-bold mt-0.5 px-1.5 py-0.5 rounded border text-[11px] ${ndncBadgeClass}`}
+                      >
+                        {dnd?.ndncRegistryState || "Not checked"}
+                      </span>
+                      <span className="text-[10px] text-[#8A9993] mt-1 block">
+                        Internal DND: {dnd?.dndStatus || "Unknown"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-lg border bg-[#F8F9F8]">
+                      <span className="text-[10px] text-[#5B6B65] block">Calling Window</span>
+                      <span className="font-bold text-[#0F766E] mt-0.5 block">
+                        09:00 - 21:00 IST
+                      </span>
+                      <span className={`text-[10px] mt-1 block ${isWithinWindow ? "text-emerald-700" : "text-amber-700"}`}>
+                        {isWithinWindow ? "Open now" : "Closed now"} ({ist.timeString.slice(0, 5)})
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-[#5B6B65] pt-0.5">
+                    {callConsent?.status === "Verified"
+                      ? `Opt-in recorded via ${callConsent.source || "CRM consent record"}${
+                          callConsent.timestamp
+                            ? ` on ${new Date(callConsent.timestamp).toLocaleString("en-IN")}`
+                            : ""
+                        }${callConsent.ip ? `. IP: ${callConsent.ip}` : ""}.`
+                      : callConsent?.reason || "No valid consent captured on file."}
+                  </p>
+                </>
+              );
+            })()}
           </Card>
 
           {/* 3. Multi-touch Enquiry History (LM-1) */}

@@ -42,6 +42,8 @@ import {
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
 import { normalizePhone, toE164 } from "@/lib/utils/phone-normalize";
 import { ComplianceGateService } from "@/lib/services/compliance-gate";
+import { isExternalNdncWired } from "@/lib/services/dnd-provider";
+import { resolveConsentStatus, resolveDndStatus } from "@/lib/services/consent-status";
 
 export interface CrmSessionContext {
   companyId: string;
@@ -65,6 +67,7 @@ export async function getCrmSessionContext(): Promise<CrmSessionContext | null> 
       name: true,
       email: true,
       role: true,
+      isActive: true,
       companyId: true,
       company: {
         select: {
@@ -78,6 +81,13 @@ export async function getCrmSessionContext(): Promise<CrmSessionContext | null> 
 
   if (!user || user.companyId !== payload.companyId || !user.company) {
     return null;
+  }
+
+  if (!user.isActive) {
+    throw new ForbiddenError(
+      "Your account has been deactivated. Contact your workspace administrator.",
+      "USER_DEACTIVATED"
+    );
   }
 
   if (user.company.status !== "Active") {
@@ -183,7 +193,39 @@ export async function loadFullCrmBootstrap(
     db.coBrokingListing.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
     db.documentRecord.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
     db.loanApplication.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
-    db.referral.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: safeLimit }),
+    db.referral.findMany({
+      where: { companyId },
+      orderBy: { createdAt: "desc" },
+      take: safeLimit,
+      select: {
+        id: true,
+        referrerName: true,
+        relation: true,
+        mobileMasked: true,
+        panMasked: true,
+        upiMasked: true,
+        consentGranted: true,
+        leadsSent: true,
+        closedDeals: true,
+        rewardAmount: true,
+        rewardStatus: true,
+        paymentReference: true,
+        settledAt: true,
+        leads: {
+          where: { companyId },
+          select: {
+            id: true,
+            deals: {
+              where: {
+                companyId,
+                status: { notIn: ["Cancelled", "Draft", "CANCELLED", "DRAFT"] },
+              },
+              select: { id: true },
+            },
+          },
+        },
+      },
+    }),
     db.callLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
     db.whatsAppMessage.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
     db.numberRoute.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 50 }),
@@ -194,7 +236,7 @@ export async function loadFullCrmBootstrap(
     db.auditLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: logLimit }),
     db.lostReason.findMany({ where: { isActive: true }, orderBy: { displayOrder: "asc" }, take: 50 }),
     db.user.findMany({
-      where: { companyId },
+      where: { companyId, isActive: true },
       take: 100,
       select: {
         id: true,
@@ -486,15 +528,32 @@ export async function loadFullCrmBootstrap(
     createdAt: l.createdAt.toISOString(),
   }));
 
-  const referrals: Referral[] = dbReferrals.map((r) => ({
-    id: r.id,
-    referrerName: r.referrerName,
-    relation: r.relation,
-    leadsSent: r.leadsSent,
-    closedDeals: r.closedDeals,
-    rewardAmount: r.rewardAmount,
-    rewardStatus: (r.rewardStatus as Referral["rewardStatus"]) || "No reward yet",
-  }));
+  const referrals: Referral[] = dbReferrals.map((r) => {
+    const computedLeads = r.leads.length;
+    const computedDeals = r.leads.reduce((acc, l) => acc + l.deals.length, 0);
+    const derivedStatus: Referral["rewardStatus"] =
+      r.rewardStatus === "Paid"
+        ? "Paid"
+        : r.rewardStatus === "Due" || computedDeals > 0
+          ? "Due"
+          : "No reward yet";
+
+    return {
+      id: r.id,
+      referrerName: r.referrerName,
+      relation: r.relation,
+      mobileMasked: r.mobileMasked,
+      panMasked: r.panMasked,
+      upiMasked: r.upiMasked,
+      consentGranted: r.consentGranted,
+      leadsSent: computedLeads,
+      closedDeals: computedDeals,
+      rewardAmount: r.rewardAmount,
+      rewardStatus: derivedStatus,
+      paymentReference: r.paymentReference,
+      settledAt: r.settledAt ? r.settledAt.toISOString() : null,
+    };
+  });
 
   const calls: CallLog[] = dbCalls.map((c) => ({
     id: c.id,
@@ -520,7 +579,7 @@ export async function loadFullCrmBootstrap(
     createdAt: w.createdAt.toISOString(),
   }));
 
-  const numberRoutes: NumberRouteItem[] = dbNumberRoutes.map((nr) => ({
+  const dbMappedRoutes: NumberRouteItem[] = dbNumberRoutes.map((nr) => ({
     id: nr.id,
     number: nr.virtualNumber,
     displayNumber: nr.virtualNumber,
@@ -528,16 +587,20 @@ export async function loadFullCrmBootstrap(
     use: nr.sourceChannel,
     status: nr.isActive ? "Active" : "Not set up",
     purpose: nr.seriesType === "140-series" ? "promotional" : "service",
+    source: "Database Route",
     description: nr.assignedAgent ? `Assigned to ${nr.assignedAgent}` : undefined,
   }));
+  const { mergeConfiguredNumberRoutes } = await import("@/lib/services/configured-numbers");
+  const numberRoutes = mergeConfiguredNumberRoutes(dbMappedRoutes);
 
   const consents: ConsentRecord[] = dbConsents.map((c) => ({
     id: c.id,
     contactId: "",
     phone_e164: c.phoneE164,
     channel: ((c.channels && c.channels[0]) as ConsentRecord["channel"]) || "call",
+    channels: (c.channels as ConsentRecord["channels"]) || ["call"],
     purpose: (c.purpose as ConsentRecord["purpose"]) || "service",
-    source: "database",
+    source: c.url ? c.url : "database",
     status: "active",
     proof: {
       text_version: c.textVersion,
@@ -560,6 +623,49 @@ export async function loadFullCrmBootstrap(
   const dndPhoneMap = new Map(
     dbDndEntries.map((d) => [toE164(d.phoneE164), d])
   );
+
+  const externalNdncWired = isExternalNdncWired();
+  for (const lead of leads) {
+    const rawPhone = lead.phoneE164 || toE164(lead.mobile || "");
+    const dndEntry = rawPhone ? dndPhoneMap.get(rawPhone) : undefined;
+    lead.complianceSummary = {
+      call: resolveConsentStatus({
+        phone: rawPhone,
+        contactId: lead.contactId,
+        channel: "call",
+        purpose: "service",
+        consents,
+        optOuts,
+      }),
+      whatsapp: resolveConsentStatus({
+        phone: rawPhone,
+        contactId: lead.contactId,
+        channel: "whatsapp",
+        purpose: "service",
+        consents,
+        optOuts,
+      }),
+      dnd: resolveDndStatus({
+        dndResult: rawPhone
+          ? dndEntry
+            ? {
+                isDnd: true,
+                source: dndEntry.source,
+                reason: dndEntry.reason || "Number is on DND",
+                externalChecked: externalNdncWired,
+              }
+            : {
+                isDnd: false,
+                source: "internal_db",
+                reason: "Clear on internal DND registry",
+                externalChecked: externalNdncWired,
+              }
+          : undefined,
+        purpose: "service",
+        externalNdncWired,
+      }),
+    };
+  }
 
   const complianceLogs: ComplianceLog[] = dbComplianceLogs.map((cl) => {
     const ch = (cl.channel || "call").toLowerCase();
@@ -664,13 +770,31 @@ export async function loadFullCrmBootstrap(
   const answeredCalls = calls.filter((c) => c.status === "Answered").length;
   const blockRatePct = totalLogs > 0 ? Number(((blockedLogs / totalLogs) * 100).toFixed(1)) : 0;
 
+  const activeNumbersCount = numberRoutes.filter(
+    (r) => r.status === "Active" || r.status === "Configured"
+  ).length;
+  const hasHealthSignal = totalLogs > 0 || calls.length > 0;
+
   const complianceStats: ComplianceStats = {
     leadsWithCallConsentPct: totalLeads > 0 ? Math.round((leadsWithConsent / totalLeads) * 100) : 0,
+    leadsWithCallConsentCount: leadsWithConsent,
+    totalLeads,
     callsBlockedMtd: blockedLogs,
     optOutsMtd: optOuts.length,
     aiAnswerRatePct: calls.length > 0 ? Math.round((answeredCalls / calls.length) * 100) : 0,
+    answeredCalls,
+    totalCalls: calls.length,
     blockRatePct,
-    numberHealth: totalLogs === 0 ? "Good" : blockRatePct > 15 ? "Warning" : "Good",
+    totalEvaluations: totalLogs,
+    configuredNumbersCount: activeNumbersCount,
+    numberHealth:
+      activeNumbersCount === 0
+        ? "No numbers"
+        : !hasHealthSignal
+        ? "No telemetry"
+        : blockRatePct > 15
+        ? "Warning"
+        : "Good",
     isSpamPaused: false,
   };
 

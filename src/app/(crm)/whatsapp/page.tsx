@@ -146,12 +146,22 @@ export default function WhatsAppBusinessHubPage() {
 
     // Pre-flight Compliance Gate Check (DPDP Act & TRAI Opt-Out)
     if (currentLead) {
+      const dndSummary = currentLead.complianceSummary?.dnd;
       const compliance = evaluateComplianceGate({
         channel: "whatsapp",
         purpose: "service",
         phoneNumber: currentLead.mobile,
         tenantId: store.currentUser?.companyId || "workspace",
         leadId: currentLead.id,
+        dndResult: dndSummary
+          ? {
+              isDnd: dndSummary.dndStatus === "Listed",
+              lookupFailed: dndSummary.dndStatus === "Unknown",
+              source: dndSummary.source || "internal_db",
+              reason: dndSummary.reason,
+              externalChecked: dndSummary.ndncRegistryState !== "Not checked",
+            }
+          : undefined,
       })
 
       if (compliance.decision === "blocked") {

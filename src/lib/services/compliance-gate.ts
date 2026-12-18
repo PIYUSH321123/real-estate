@@ -10,6 +10,7 @@ import {
 } from "@/types/compliance";
 import { toE164 } from "@/lib/utils/phone-normalize";
 import { gharsetuStore } from "@/lib/store/crm-store";
+import { resolveConsentStatus, resolveDndStatus } from "@/lib/services/consent-status";
 
 export const COMPLIANCE_THRESHOLDS = {
   MIN_ANSWER_RATE_PCT: Number(process.env.COMPLIANCE_MIN_ANSWER_RATE_PCT) || 20,
@@ -34,6 +35,7 @@ export interface DndCheckInput {
   source?: string;
   reason?: string;
   lookupFailed?: boolean;
+  externalChecked?: boolean;
 }
 
 export interface EvaluateGateParams {
@@ -131,7 +133,7 @@ export class ComplianceGateService {
       process.env.NODE_ENV !== "production" && params.overrideIstHour !== undefined;
     const effectiveIstHour = canUseOverride ? (params.overrideIstHour as number) : ist.hours;
 
-    // 1. Opt-out check (fail-closed if lookup missing/failed)
+    // 1 & 2. Opt-out + Consent check via single source of truth (`resolveConsentStatus`)
     let optOutPassed = false;
     let optOutDetails = "Opt-out lookup unavailable (failing closed)";
     if (!params.optOutsLookupFailed && Array.isArray(params.optOuts)) {
@@ -149,24 +151,20 @@ export class ComplianceGateService {
         : "Number not on tenant or global opt-out list";
     }
 
-    // 2. Consent check (fail-closed if lookup missing/failed or no active consent)
-    let consent: ConsentRecord | undefined;
-    let consentPassed = false;
-    let consentDetails = "Consent lookup unavailable (failing closed)";
-    if (!params.consentsLookupFailed && Array.isArray(params.consents)) {
-      consent = params.consents.find(
-        (c) =>
-          (toE164(c.phone_e164) === phoneE164 ||
-            (Boolean(params.contactId) && c.contactId === params.contactId)) &&
-          c.channel === params.channel &&
-          c.purpose === params.purpose &&
-          c.status === "active"
-      );
-      consentPassed = Boolean(consent);
-      consentDetails = consent
-        ? `Consent ${consent.proof?.text_version || "v3"} from ${consent.source || "inbound form"}`
-        : `No valid consent on file for ${params.channel} (${params.purpose})`;
-    }
+    const consentResolution = resolveConsentStatus({
+      phone: phoneE164,
+      contactId: params.contactId,
+      channel: params.channel,
+      purpose: params.purpose,
+      consents: params.consents,
+      consentsLookupFailed: params.consentsLookupFailed,
+      optOuts: params.optOuts,
+      optOutsLookupFailed: params.optOutsLookupFailed,
+      now: evalDate,
+    });
+    const consentPassed = consentResolution.status === "Verified" && consentResolution.allowed;
+    const consentDetails = consentResolution.reason;
+    const consent = consentPassed ? consentResolution : undefined;
 
     // 3. Time window check (09:00 - 21:00 IST)
     const withinTimeWindow =
@@ -224,26 +222,14 @@ export class ComplianceGateService {
       }
     }
 
-    // 5. DND check (fail-closed if DND lookup missing/errored)
-    let dndPassed = false;
-    let dndDetails = "DND lookup missing or failed (failing closed)";
-    if (params.dndResult && !params.dndResult.lookupFailed) {
-      if (params.dndResult.isDnd) {
-        dndPassed = false;
-        dndDetails = params.dndResult.reason || "Number is on DND";
-      } else if (params.purpose === "promotional") {
-        // Service/promotional distinction under TRAI TCCCPR: promotional calls require DND scrub + 140 series
-        dndPassed = true;
-        dndDetails = `Clear on ${params.dndResult.source || "internal"} DND registry (140-series promotional path)`;
-      } else {
-        dndPassed = true;
-        dndDetails =
-          params.dndResult.reason ||
-          `Clear on ${params.dndResult.source || "internal"} DND registry`;
-      }
-    } else if (params.dndResult?.lookupFailed) {
-      dndDetails = params.dndResult.reason || "DND lookup failed (failing closed)";
-    }
+    // 5. DND / NDNC check via single source of truth (fail-closed if DND status unknown/errored)
+    const dndResolution = resolveDndStatus({
+      dndResult: params.dndResult,
+      purpose: params.purpose,
+      externalNdncWired: Boolean(params.dndResult?.externalChecked),
+    });
+    const dndPassed = dndResolution.passed;
+    const dndDetails = dndResolution.reason;
 
     // 6. Real CallLog health / spam-risk check (fail-closed if CallLog telemetry missing/errored)
     let answerRatePct = 0;
@@ -356,7 +342,7 @@ export class ComplianceGateService {
       decision = "Blocked";
       reason = spamRiskDetails;
     } else {
-      reason = `Consent ${consent?.proof?.text_version || "v3"} from ${consent?.source || "lead form"}, DND clear, within window`;
+      reason = `Consent ${consent?.textVersion || "v3"} from ${consent?.source || "lead form"}, ${dndResolution.dndStatus === "Clear" ? "DND clear" : dndResolution.ndncRegistryState}, within window`;
     }
 
     const logId = `comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -404,6 +390,7 @@ export interface SimpleComplianceParams {
   leadId?: string;
   contactName?: string;
   overrideIstHour?: number;
+  dndResult?: DndCheckInput;
 }
 
 export function evaluateComplianceGate(params: SimpleComplianceParams): {
@@ -436,7 +423,7 @@ export function evaluateComplianceGate(params: SimpleComplianceParams): {
     triggeredBy: "Virtual PBX / Dialer",
     consents: gharsetuStore.consents,
     optOuts: gharsetuStore.optOuts,
-    dndResult: { isDnd: false, source: "store", reason: "Cleared via local workspace store" },
+    dndResult: params.dndResult,
     recentCallLogs: gharsetuStore.calls.map((c) => ({
       status: c.status,
       autoAction: c.autoAction,

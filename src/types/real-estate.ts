@@ -349,6 +349,41 @@ export interface Lead {
     capturedAt: string;
     source: string;
   };
+  complianceSummary?: {
+    call: {
+      status: "Verified" | "Missing" | "Expired" | "Revoked";
+      allowed: boolean;
+      channel: string;
+      purpose: string;
+      timestamp: string | null;
+      source: string | null;
+      ip: string | null;
+      url: string | null;
+      textVersion: string | null;
+      consentId: string | null;
+      reason: string;
+    };
+    whatsapp: {
+      status: "Verified" | "Missing" | "Expired" | "Revoked";
+      allowed: boolean;
+      channel: string;
+      purpose: string;
+      timestamp: string | null;
+      source: string | null;
+      ip: string | null;
+      url: string | null;
+      textVersion: string | null;
+      consentId: string | null;
+      reason: string;
+    };
+    dnd: {
+      passed: boolean;
+      dndStatus: "Clear" | "Listed" | "Unknown";
+      ndncRegistryState: "Clear" | "Listed" | "Not checked";
+      source: string | null;
+      reason: string;
+    };
+  };
 }
 
 export type PropertyStatus = "Ready" | "Under construction" | "Available" | "Sold";
@@ -527,10 +562,16 @@ export interface Referral {
   id: string;
   referrerName: string;
   relation: string;
+  mobileMasked?: string | null;
+  panMasked?: string | null;
+  upiMasked?: string | null;
+  consentGranted?: boolean;
   leadsSent: number;
   closedDeals: number;
   rewardAmount: string;
   rewardStatus: "Paid" | "Due" | "No reward yet";
+  paymentReference?: string | null;
+  settledAt?: string | null;
 }
 
 export interface CallLog {

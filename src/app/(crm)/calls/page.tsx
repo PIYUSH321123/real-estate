@@ -60,6 +60,7 @@ import { useCrmStore } from "@/hooks/use-crm-store"
 import { useActiveAgent } from "@/hooks/use-active-agent"
 import { FollowUpTask, Lead } from "@/types/real-estate"
 import { evaluateComplianceGate } from "@/lib/services/compliance-gate"
+import { toE164 } from "@/lib/utils/phone-normalize"
 import { toast } from "sonner"
 
 interface CallRecord {
@@ -163,12 +164,25 @@ export default function CallsHubPage() {
       ? `+${cleanDigits}`
       : `+91${cleanDigits.slice(-10)}`
 
+    const targetLead =
+      lead || leads.find((l) => toE164(l.mobile) === e164 || l.mobile.includes(cleanDigits.slice(-8)));
+
+    const dndSummary = targetLead?.complianceSummary?.dnd;
     const compliance = evaluateComplianceGate({
       channel: "voice",
       purpose: "service",
       phoneNumber: e164,
       tenantId: store.currentUser?.companyId || "workspace",
-      leadId: lead?.id,
+      leadId: targetLead?.id,
+      dndResult: dndSummary
+        ? {
+            isDnd: dndSummary.dndStatus === "Listed",
+            lookupFailed: dndSummary.dndStatus === "Unknown",
+            source: dndSummary.source || "internal_db",
+            reason: dndSummary.reason,
+            externalChecked: dndSummary.ndncRegistryState !== "Not checked",
+          }
+        : undefined,
     })
 
     if (compliance.decision === "blocked") {

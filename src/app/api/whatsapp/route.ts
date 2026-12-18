@@ -4,6 +4,8 @@ import db from "@/lib/db";
 import { getCrmSessionContext } from "@/lib/crm-db";
 import { hasPermission, maskPhoneNumber } from "@/lib/auth/rbac";
 import { toJsonSafe } from "@/lib/serialize";
+import { evaluateServerCompliance } from "@/lib/services/compliance-server";
+import { toE164 } from "@/lib/utils/phone-normalize";
 import {
   assertLeadInCompany,
   handleTenantGuardError,
@@ -140,6 +142,38 @@ export async function POST(req: NextRequest) {
 
     const { leadId, phone, contactName, message, attachmentType, attachmentTitle } = parsed.data;
     const lead = leadId ? await assertLeadInCompany(leadId, ctx.companyId) : null;
+    const targetPhoneRaw = lead?.phoneE164 || lead?.mobile || phone || "";
+    const targetPhoneE164 = targetPhoneRaw ? toE164(targetPhoneRaw) : "";
+
+    if (!targetPhoneE164) {
+      return NextResponse.json(
+        { success: false, error: "A valid phone number or lead with phone is required." },
+        { status: 400 }
+      );
+    }
+
+    const compliance = await evaluateServerCompliance({
+      companyId: ctx.companyId,
+      phoneE164: targetPhoneE164,
+      contactId: lead?.contactId || lead?.id,
+      contactName: contactName || lead?.name || "Client",
+      leadId: lead?.id,
+      channel: "whatsapp",
+      purpose: "service",
+      triggeredBy: "WhatsApp Inbox",
+    });
+
+    if (!compliance.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: compliance.decision === "Deferred" ? "COMPLIANCE_DEFERRED" : "COMPLIANCE_BLOCKED",
+          error: compliance.reason,
+          checks: compliance.checks,
+        },
+        { status: 403 }
+      );
+    }
 
     const saved = await db.whatsAppMessage.create({
       data: {

@@ -7,6 +7,7 @@ export interface DndLookupResult {
   reason: string;
   registeredAt?: string;
   lookupFailed?: boolean;
+  externalChecked?: boolean;
 }
 
 export interface DndLookupProvider {
@@ -90,6 +91,10 @@ export function registerExternalDndProvider(provider: DndLookupProvider | null):
   externalDndProvider = provider;
 }
 
+export function isExternalNdncWired(): boolean {
+  return externalDndProvider !== null;
+}
+
 /**
  * Checks internal DND registry first, then optional external NDNC provider if registered.
  * Any error or missing input fails closed (`isDnd: true`).
@@ -100,15 +105,16 @@ export async function checkDndStatus(params: {
 }): Promise<DndLookupResult> {
   const internalResult = await internalDndProvider.checkNumber(params);
   if (internalResult.isDnd || internalResult.lookupFailed) {
-    return internalResult;
+    return { ...internalResult, externalChecked: false };
   }
 
   if (externalDndProvider) {
     try {
       const extResult = await externalDndProvider.checkNumber(params);
       if (extResult.isDnd || extResult.lookupFailed) {
-        return extResult;
+        return { ...extResult, externalChecked: true };
       }
+      return { ...extResult, isDnd: false, externalChecked: true };
     } catch (error) {
       console.error("[External NDNC Provider Error] Failing closed:", error);
       return {
@@ -116,9 +122,10 @@ export async function checkDndStatus(params: {
         source: externalDndProvider.name,
         reason: "External NDNC DND lookup failed (failing closed)",
         lookupFailed: true,
+        externalChecked: false,
       };
     }
   }
 
-  return internalResult;
+  return { ...internalResult, externalChecked: false };
 }
