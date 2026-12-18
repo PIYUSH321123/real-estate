@@ -21,6 +21,7 @@ import {
   Smartphone,
   Sparkles,
   Users,
+  Wrench,
   Zap,
 } from "lucide-react";
 
@@ -86,6 +87,7 @@ export const CRM_SIDEBAR_GROUPS: CrmNavGroup[] = [
 
 export const CRM_UTILITY_NAV: CrmNavItem[] = [
   { title: "Settings", url: "/settings", icon: Settings },
+  { title: "Setup Checklist", url: "/settings/setup", icon: Wrench },
   { title: "Agent Mobile App", url: "/mobile-agent", icon: Smartphone },
 ];
 

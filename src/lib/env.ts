@@ -401,6 +401,11 @@ export function validateEnv(options: { strict?: boolean } = {}) {
     issues.push("SUPER_ADMIN_PASSWORD");
   }
 
+  const { baseUrl, isLocalhost } = getServerAppBaseUrl();
+  if (!baseUrl || (strict && isLocalhost)) {
+    issues.push("APP_BASE_URL (or NEXT_PUBLIC_APP_URL)");
+  }
+
   if (issues.length > 0) {
     if (strict) {
       throw new Error(
@@ -408,7 +413,7 @@ export function validateEnv(options: { strict?: boolean } = {}) {
       );
     }
     console.warn(
-      `[Env] Non-production startup warning — missing or incomplete environment variables: ${issues.join(", ")}`
+      `[Env] Startup configuration check — missing or incomplete environment variable names: ${issues.join(", ")}`
     );
   }
 
@@ -465,5 +470,238 @@ export function getServerAppBaseUrl(): {
     baseUrl: "",
     isLocalhost: true,
     sourceEnvKey: "none",
+  };
+}
+
+export interface SetupChecklistItem {
+  key: string;
+  title: string;
+  category: "Core & Domain" | "Telephony & WhatsApp" | "Marketing & AI" | "Storage & Security";
+  status: "Configured" | "Partial" | "Missing";
+  missingEnvVars: string[];
+  requiredVars: string[];
+  unlocks: string;
+  relatedHref: string;
+  isRequiredForProd: boolean;
+}
+
+export interface SetupChecklistReport {
+  items: SetupChecklistItem[];
+  summary: {
+    total: number;
+    configured: number;
+    partial: number;
+    missing: number;
+  };
+  environment: string;
+}
+
+/**
+ * Generates an Admin Setup Checklist reporting ONLY variable names and status flags — never secret values.
+ */
+export function getSetupChecklist(): SetupChecklistReport {
+  const { baseUrl, isLocalhost } = getServerAppBaseUrl();
+  const baseUrlMissing: string[] = [];
+  if (!baseUrl || isLocalhost) {
+    if (!normalizeOptional(process.env.APP_BASE_URL)) baseUrlMissing.push("APP_BASE_URL");
+    if (!normalizeOptional(process.env.NEXT_PUBLIC_APP_URL)) baseUrlMissing.push("NEXT_PUBLIC_APP_URL");
+  }
+  if (!normalizeOptional(process.env.NEXT_PUBLIC_ROOT_DOMAIN)) {
+    baseUrlMissing.push("NEXT_PUBLIC_ROOT_DOMAIN");
+  }
+
+  const hasSoftphoneKey = Boolean(
+    normalizeOptional(process.env.TWILIO_API_KEY_SID)?.startsWith("SK") ||
+      normalizeOptional(process.env.TWILIO_API_KEY)?.startsWith("SK")
+  );
+  const hasSoftphoneSecret = Boolean(
+    normalizeOptional(process.env.TWILIO_API_KEY_SECRET) ||
+      normalizeOptional(process.env.TWILIO_API_SECRET)
+  );
+  const softphoneMissing: string[] = [];
+  if (!normalizeOptional(process.env.TWILIO_ACCOUNT_SID)?.startsWith("AC")) softphoneMissing.push("TWILIO_ACCOUNT_SID");
+  if (!hasSoftphoneKey) softphoneMissing.push("TWILIO_API_KEY_SID");
+  if (!hasSoftphoneSecret) softphoneMissing.push("TWILIO_API_KEY_SECRET");
+  if (!normalizeOptional(process.env.TWILIO_TWIML_APP_SID)?.startsWith("AP")) softphoneMissing.push("TWILIO_TWIML_APP_SID");
+
+  const twilioCoreMissing = checkKeys([
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_PHONE_NUMBER",
+  ]).missing;
+
+  const whatsappMissing = checkKeys(["TWILIO_WHATSAPP_NUMBER"]).missing;
+  const dltMissing = checkKeys([
+    "TWILIO_DLT_ENTITY_ID",
+    "TWILIO_DLT_SENDER_ID",
+    "TWILIO_MESSAGING_SERVICE_SID",
+  ]).missing;
+
+  const metaMissing: string[] = [];
+  if (!normalizeOptional(process.env.META_CLIENT_ID) && !normalizeOptional(process.env.META_APP_ID)) {
+    metaMissing.push("META_CLIENT_ID");
+  }
+  if (!normalizeOptional(process.env.META_CLIENT_SECRET) && !normalizeOptional(process.env.META_APP_SECRET)) {
+    metaMissing.push("META_CLIENT_SECRET");
+  }
+  if (!normalizeOptional(process.env.META_REDIRECT_URI)) metaMissing.push("META_REDIRECT_URI");
+  if (!normalizeOptional(process.env.INTEGRATION_ENCRYPTION_KEY)) metaMissing.push("INTEGRATION_ENCRYPTION_KEY");
+  if (!normalizeOptional(process.env.META_WEBHOOK_VERIFY_TOKEN)) metaMissing.push("META_WEBHOOK_VERIFY_TOKEN");
+
+  const aiMissing: string[] = [];
+  const hasLlm = Boolean(
+    normalizeOptional(process.env.GEMINI_API_KEY) ||
+      normalizeOptional(process.env.GEMINI_API_KEYS) ||
+      normalizeOptional(process.env.OPENAI_API_KEY) ||
+      normalizeOptional(process.env.LLM_API_KEY) ||
+      normalizeOptional(process.env.GROQ_API_KEY)
+  );
+  const hasStt = Boolean(normalizeOptional(process.env.DEEPGRAM_API_KEY) || normalizeOptional(process.env.STT_API_KEY));
+  const hasTts = Boolean(
+    normalizeOptional(process.env.ELEVENLABS_API_KEY) ||
+      normalizeOptional(process.env.SARVAM_API_KEY) ||
+      normalizeOptional(process.env.TTS_API_KEY)
+  );
+  if (!hasLlm) aiMissing.push("GEMINI_API_KEY");
+  if (!hasStt) aiMissing.push("DEEPGRAM_API_KEY");
+  if (!hasTts) aiMissing.push("SARVAM_API_KEY / ELEVENLABS_API_KEY");
+
+  const storageMissing: string[] = [];
+  if (!normalizeOptional(process.env.SUPABASE_URL) && !normalizeOptional(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
+    storageMissing.push("NEXT_PUBLIC_SUPABASE_URL");
+  }
+  if (!normalizeOptional(process.env.SUPABASE_SECRET_KEY) && !normalizeOptional(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+    storageMissing.push("SUPABASE_SECRET_KEY");
+  }
+
+  const securityMissing: string[] = [];
+  const jwt = normalizeOptional(process.env.JWT_SECRET);
+  if (!jwt || isWeakJwtSecret(jwt)) securityMissing.push("JWT_SECRET");
+  if (!normalizeOptional(process.env.TURNSTILE_SECRET_KEY)) securityMissing.push("TURNSTILE_SECRET_KEY");
+  if (!normalizeOptional(process.env.UPSTASH_REDIS_REST_URL)) securityMissing.push("UPSTASH_REDIS_REST_URL");
+  if (!normalizeOptional(process.env.UPSTASH_REDIS_REST_TOKEN)) securityMissing.push("UPSTASH_REDIS_REST_TOKEN");
+
+  const toStatus = (missing: string[], totalVars: number): "Configured" | "Partial" | "Missing" => {
+    if (missing.length === 0) return "Configured";
+    if (missing.length < totalVars) return "Partial";
+    return "Missing";
+  };
+
+  const items: SetupChecklistItem[] = [
+    {
+      key: "app_base_url",
+      title: "Production Base URL & Multi-Tenant Domain",
+      category: "Core & Domain",
+      status: toStatus(baseUrlMissing, 3),
+      missingEnvVars: baseUrlMissing,
+      requiredVars: ["APP_BASE_URL", "NEXT_PUBLIC_APP_URL", "NEXT_PUBLIC_ROOT_DOMAIN"],
+      unlocks: "Production QR codes, buyer consent request links, document upload links, and tenant subdomains.",
+      relatedHref: "/lead-sources",
+      isRequiredForProd: true,
+    },
+    {
+      key: "twilio_core",
+      title: "Twilio Voice & PSTN Click-to-Call",
+      category: "Telephony & WhatsApp",
+      status: toStatus(twilioCoreMissing, 3),
+      missingEnvVars: twilioCoreMissing,
+      requiredVars: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"],
+      unlocks: "Live outbound PSTN Click-to-Call bridging and webhook status callbacks.",
+      relatedHref: "/calls",
+      isRequiredForProd: true,
+    },
+    {
+      key: "twilio_softphone",
+      title: "Browser WebRTC Softphone Token",
+      category: "Telephony & WhatsApp",
+      status: toStatus(softphoneMissing, 4),
+      missingEnvVars: softphoneMissing,
+      requiredVars: ["TWILIO_ACCOUNT_SID", "TWILIO_API_KEY_SID", "TWILIO_API_KEY_SECRET", "TWILIO_TWIML_APP_SID"],
+      unlocks: "Direct browser microphone calling from Leads and Calls hub.",
+      relatedHref: "/calls",
+      isRequiredForProd: false,
+    },
+    {
+      key: "twilio_whatsapp",
+      title: "WhatsApp Business Messaging",
+      category: "Telephony & WhatsApp",
+      status: toStatus(whatsappMissing, 1),
+      missingEnvVars: whatsappMissing,
+      requiredVars: ["TWILIO_WHATSAPP_NUMBER"],
+      unlocks: "Pre-approved template dispatch, Smart Match alerts, Document upload nudges, and Loan quote sharing.",
+      relatedHref: "/whatsapp",
+      isRequiredForProd: false,
+    },
+    {
+      key: "twilio_dlt",
+      title: "TRAI India DLT SMS Registration",
+      category: "Telephony & WhatsApp",
+      status: toStatus(dltMissing, 3),
+      missingEnvVars: dltMissing,
+      requiredVars: ["TWILIO_DLT_ENTITY_ID", "TWILIO_DLT_SENDER_ID", "TWILIO_MESSAGING_SERVICE_SID"],
+      unlocks: "DLT-compliant transactional & service SMS delivery inside India.",
+      relatedHref: "/compliance",
+      isRequiredForProd: false,
+    },
+    {
+      key: "meta_oauth",
+      title: "Meta Lead Ads OAuth & Webhooks",
+      category: "Marketing & AI",
+      status: toStatus(metaMissing, 5),
+      missingEnvVars: metaMissing,
+      requiredVars: [
+        "META_CLIENT_ID",
+        "META_CLIENT_SECRET",
+        "META_REDIRECT_URI",
+        "INTEGRATION_ENCRYPTION_KEY",
+        "META_WEBHOOK_VERIFY_TOKEN",
+      ],
+      unlocks: "Live Facebook/Instagram Lead Ads OAuth connection and real-time webhook lead sync.",
+      relatedHref: "/lead-sources",
+      isRequiredForProd: false,
+    },
+    {
+      key: "ai_voice",
+      title: "AI Voice Qualification Studio (LLM / STT / TTS)",
+      category: "Marketing & AI",
+      status: toStatus(aiMissing, 3),
+      missingEnvVars: aiMissing,
+      requiredVars: ["GEMINI_API_KEY", "DEEPGRAM_API_KEY", "SARVAM_API_KEY / ELEVENLABS_API_KEY"],
+      unlocks: "Real-time AI voice qualification, Deepgram transcription, and Indian dialect TTS playback.",
+      relatedHref: "/ai-voice",
+      isRequiredForProd: false,
+    },
+    {
+      key: "document_storage",
+      title: "Private Document Vault Storage",
+      category: "Storage & Security",
+      status: toStatus(storageMissing, 2),
+      missingEnvVars: storageMissing,
+      requiredVars: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"],
+      unlocks: "Private Supabase Storage uploads and short-lived signed KYC document downloads.",
+      relatedHref: "/documents",
+      isRequiredForProd: true,
+    },
+    {
+      key: "security_ratelimit",
+      title: "Auth Signing, Turnstile CAPTCHA & Redis Rate Limit",
+      category: "Storage & Security",
+      status: toStatus(securityMissing, 4),
+      missingEnvVars: securityMissing,
+      requiredVars: ["JWT_SECRET", "TURNSTILE_SECRET_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
+      unlocks: "Distributed serverless rate limits, production bot verification, and session integrity.",
+      relatedHref: "/data-backup",
+      isRequiredForProd: true,
+    },
+  ];
+
+  const configured = items.filter((i) => i.status === "Configured").length;
+  const partial = items.filter((i) => i.status === "Partial").length;
+  const missing = items.filter((i) => i.status === "Missing").length;
+
+  return {
+    items,
+    summary: { total: items.length, configured, partial, missing },
+    environment: process.env.NODE_ENV || "development",
   };
 }
