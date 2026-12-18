@@ -4,6 +4,11 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import bcrypt from "bcryptjs";
 import { generateUuid, generateUniqueSlug } from "../src/lib/utils/slugify";
+import {
+  buildDemoCallLogs,
+  buildDemoLeads,
+  buildDemoSiteVisits,
+} from "../src/lib/demo/demo-dataset";
 
 // Strict production safeguard — demo data must never be seeded in production.
 if (process.env.NODE_ENV === "production") {
@@ -262,51 +267,96 @@ async function main() {
     }
   }
 
-  // 4. Demo Leads (UUIDs)
-  const demoLeads = [
-    {
-      name: "Aarav Kulkarni",
-      mobile: "+919823011220",
-      phoneE164: "+919823011220",
-      city: "Pune",
-      bhk: "3 BHK",
-      locality: "Baner",
-      budgetPaise: BigInt(1450000000),
-      budgetDisplay: "₹1.45 Cr",
-      score: 86,
-      source: "Facebook",
-      status: "Qualified",
-      assignedAgentName: "Sameer Khan",
-    },
-    {
-      name: "Sneha Deshpande",
-      mobile: "+919823099881",
-      phoneE164: "+919823099881",
-      city: "Pune",
-      bhk: "2 BHK",
-      locality: "Wakad",
-      budgetPaise: BigInt(850000000),
-      budgetDisplay: "₹85 L",
-      score: 72,
-      source: "Website",
-      status: "New",
-      assignedAgentName: "Anita Rao",
-    },
-  ];
+  // 4. Demo Leads (30 leads across all canonical stages, tagged [DEMO])
+  const demoLeads = buildDemoLeads(30);
+  const seededLeadByMobile = new Map<string, string>();
 
   for (const lead of demoLeads) {
-    await prisma.lead.upsert({
+    const savedLead = await prisma.lead.upsert({
       where: {
         companyId_mobile: {
           companyId: company.id,
           mobile: lead.mobile,
         },
       },
-      update: {},
+      update: {
+        name: lead.name,
+        status: lead.status,
+        budgetPaise: lead.budgetPaise,
+        budgetDisplay: lead.budgetDisplay,
+        notes: lead.notes,
+      },
       create: {
         id: generateUuid(),
         companyId: company.id,
         ...lead,
+      },
+    });
+    seededLeadByMobile.set(lead.mobile, savedLead.id);
+  }
+
+  // 4b. Demo Site Visits (linked to seeded demo properties & leads)
+  const dbProps = await prisma.property.findMany({
+    where: { companyId: company.id },
+    select: { id: true, title: true },
+  });
+  const propIdByTitle = new Map(dbProps.map((p) => [p.title, p.id]));
+  const demoVisits = buildDemoSiteVisits(demoLeads);
+
+  for (const v of demoVisits) {
+    const leadId = seededLeadByMobile.get(v.leadMobile);
+    const propertyId = propIdByTitle.get(v.propertyTitle);
+    if (!leadId || !propertyId) continue;
+
+    const existingVisit = await prisma.siteVisit.findFirst({
+      where: {
+        companyId: company.id,
+        leadId,
+        propertyId,
+      },
+      select: { id: true },
+    });
+    if (!existingVisit) {
+      await prisma.siteVisit.create({
+        data: {
+          id: generateUuid(),
+          companyId: company.id,
+          leadId,
+          propertyId,
+          agentName: v.agentName,
+          scheduledDate: v.scheduledDate,
+          scheduledTime: v.scheduledTime,
+          status: v.status,
+          clientFeedback: v.clientFeedback,
+        },
+      });
+    }
+  }
+
+  // 4c. Demo Call Logs (idempotent via unique callSid)
+  const demoCalls = buildDemoCallLogs(demoLeads);
+  for (const call of demoCalls) {
+    const leadId = seededLeadByMobile.get(call.leadMobile) || null;
+    await prisma.callLog.upsert({
+      where: { callSid: call.callSid },
+      update: {
+        status: call.status,
+        summary: call.summary,
+        duration: call.duration,
+      },
+      create: {
+        id: generateUuid(),
+        companyId: company.id,
+        leadId,
+        callSid: call.callSid,
+        callerNumber: call.leadMobile,
+        callerName: call.callerName,
+        direction: call.direction,
+        duration: call.duration,
+        status: call.status,
+        autoAction: call.autoAction,
+        summary: call.summary,
+        agentName: call.agentName,
       },
     });
   }

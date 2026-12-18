@@ -781,7 +781,9 @@ export default function LeadsPipelinePage() {
                 {filteredLeads.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-[#5B6B65]">
-                      No leads found matching current filters.
+                      {leads.length === 0
+                        ? 'No leads in this workspace yet. Click "+ Add Lead", connect a portal under Lead Sources, or run `npm run seed:demo` locally to load sample data.'
+                        : "No leads found matching current filters. Try clearing your search or stage filter."}
                     </td>
                   </tr>
                 ) : (

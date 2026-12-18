@@ -653,7 +653,10 @@ export default function CallsHubPage() {
                   <PhoneCall className="size-8 text-[#8A9993] mx-auto mb-2" />
                   <p className="text-sm font-bold text-[#14211C]">No calls logged yet</p>
                   <p className="text-xs text-[#5B6B65] mt-1">
-                    Use the dialer to place a call and log conversation outcomes to your database.
+                    Select a lead or dial a consented number on the left to place a call and record outcomes, or configure Twilio in{" "}
+                    <a href="/settings/setup" className="text-[#0F766E] font-semibold underline">
+                      Setup Checklist
+                    </a>.
                   </p>
                 </div>
               ) : null}

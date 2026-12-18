@@ -1,32 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
 import {
   AlertTriangle,
-  ArrowUpRight,
-  BadgePercent,
   Banknote,
   Building,
   CheckCircle2,
-  CircleDollarSign,
   Clock,
   Download,
-  FileCheck,
-  FileText,
-  Filter,
-  Layers,
-  MessageSquare,
-  Percent,
   Plus,
-  Printer,
   Receipt,
+  RefreshCw,
   Search,
   Send,
-  Sparkles,
-  TrendingUp,
+  Settings2,
+  ShieldAlert,
   User,
-  X,
 } from "lucide-react"
 
 import { Card } from "@/components/ui/card"
@@ -50,417 +39,770 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useCrmStore } from "@/hooks/use-crm-store"
-import { useActiveAgent, useAgentList } from "@/hooks/use-active-agent"
-import { Deal, DealPayoutStatus } from "@/types/real-estate"
+import { useActiveAgent } from "@/hooks/use-active-agent"
 import { toast } from "sonner"
+import { getIndianFinancialQuarterLabel } from "@/lib/utils/indian-fy"
+import { formatInrExact } from "@/lib/utils/money-format"
+import { computeCommissionServerSide } from "@/lib/services/commission-math"
+import { ConfirmActionDialog } from "@/components/ui/confirm-dialog"
+import { TenantTaxConfigState } from "@/lib/validation/tax-config"
+
+interface CommissionDealRow {
+  id: string
+  leadId: string
+  leadName: string
+  propertyId: string | null
+  propertyTitle: string
+  locality: string
+  builder: string
+  dealValueInr: string
+  dealValueFormatted: string
+  commissionRate: number
+  commissionInr: string
+  commissionFormatted: string
+  gstRatePct: number | null
+  gstAmountInr: string | null
+  gstFormatted: string
+  tdsRatePct: number | null
+  tdsAmountInr: string | null
+  tdsFormatted: string
+  netPayableInr: string | null
+  netPayableFormatted: string
+  agentSplitPct: number | null
+  agentSplitAmountInr: string | null
+  agentSplitFormatted: string
+  legacyAgentSplitDisplay: string | null
+  agentId: string | null
+  agentName: string
+  status: string
+  rawStatus: string
+  isOverdueBySla: boolean
+  daysSinceInvoice: number | null
+  invoicedAt: string | null
+  receivedAt: string | null
+  date: string
+}
+
+interface CommissionsPayload {
+  success: boolean
+  scope: "team" | "self"
+  slaDays: number
+  taxConfig: TenantTaxConfigState
+  deals: CommissionDealRow[]
+  counts: {
+    all: number
+    received: number
+    invoiced: number
+    pending: number
+    overdue: number
+  }
+  metrics: {
+    receivedFormatted: string
+    receivedCount: number
+    pendingFormatted: string
+    pendingCount: number
+    overdueFormatted: string
+    overdueCount: number
+    agentSplitsFormatted: string
+    trackedSplitsCount: number
+  }
+  options: {
+    agents: Array<{ id: string; name: string; role: string }>
+    leads: Array<{
+      id: string
+      name: string
+      bhk: string | null
+      locality: string | null
+      status: string
+    }>
+    properties: Array<{
+      id: string
+      title: string
+      locality: string
+      builder: string
+      priceRupees: number
+      priceDisplay: string
+    }>
+  }
+}
 
 export default function CommissionsPage() {
-  const { deals, leads, properties, store } = useCrmStore()
+  const { store } = useCrmStore()
   const activeAgent = useActiveAgent()
-  const agents = useAgentList()
+  const isAdmin = String(activeAgent.role || "").toUpperCase() === "ADMIN"
 
-  const [dialogOpen, setDialogOpen] = React.useState(false)
-  const [invoiceModalDeal, setInvoiceModalDeal] = React.useState<Deal | null>(null)
+  // Server data + filters
+  const [data, setData] = React.useState<CommissionsPayload | null>(null)
+  const [isLoading, setIsLoading] = React.useState<boolean>(true)
+  const [loadError, setLoadError] = React.useState<string | null>(null)
+  const [reloadNonce, setReloadNonce] = React.useState<number>(0)
   const [filterStatus, setFilterStatus] = React.useState<string>("all")
-  const [searchQuery, setSearchQuery] = React.useState("")
+  const [searchInput, setSearchInput] = React.useState<string>("")
+  const [appliedSearch, setAppliedSearch] = React.useState<string>("")
 
-  // Form states for new deal closure
+  // Record Closed Deal form state
+  const [dealModalOpen, setDealModalOpen] = React.useState<boolean>(false)
   const [selectedLeadId, setSelectedLeadId] = React.useState<string>("")
   const [selectedPropId, setSelectedPropId] = React.useState<string>("")
-  const [customLeadName, setCustomLeadName] = React.useState("")
-  const [propertyTitle, setPropertyTitle] = React.useState("")
-  const [locality, setLocality] = React.useState("")
-  const [builder, setBuilder] = React.useState("")
-  const [dealValueNum, setDealValueNum] = React.useState(0)
-  const [commissionRate, setCommissionRate] = React.useState("2.0")
-  const [agentSplitPercent, setAgentSplitPercent] = React.useState(50)
-  const [agentNameOverride, setAgentNameOverride] = React.useState<string | null>(null)
-  const agentName = agentNameOverride ?? activeAgent.name
-  const setAgentName = setAgentNameOverride
+  const [propertyTitle, setPropertyTitle] = React.useState<string>("")
+  const [locality, setLocality] = React.useState<string>("")
+  const [builder, setBuilder] = React.useState<string>("")
+  const [dealValueRupees, setDealValueRupees] = React.useState<string>("")
+  const [commissionRate, setCommissionRate] = React.useState<string>("2.0")
+  const [agentSplitPct, setAgentSplitPct] = React.useState<string>("50")
+  const [agencySplitPct, setAgencySplitPct] = React.useState<string>("50")
+  const [selectedAgentId, setSelectedAgentId] = React.useState<string>("")
+  const [initialStatus, setInitialStatus] = React.useState<"Invoice sent" | "Pending">(
+    "Invoice sent"
+  )
+  const [dealFormError, setDealFormError] = React.useState<string | null>(null)
+  const [isCreatingDeal, setIsCreatingDeal] = React.useState<boolean>(false)
 
-  // Auto-fill property details when property selected
-  const handlePropertyChange = (propId: string) => {
+  // Tax Settings Modal (Admin Only)
+  const [taxModalOpen, setTaxModalOpen] = React.useState<boolean>(false)
+  const [cfgSacCode, setCfgSacCode] = React.useState<string>("")
+  const [cfgGstRate, setCfgGstRate] = React.useState<string>("")
+  const [cfgTdsApplicable, setCfgTdsApplicable] = React.useState<boolean>(false)
+  const [cfgTdsRate, setCfgTdsRate] = React.useState<string>("0")
+  const [taxError, setTaxError] = React.useState<string | null>(null)
+  const [isSavingTax, setIsSavingTax] = React.useState<boolean>(false)
+
+  // Invoice modal, Status update, Export confirm
+  const [invoiceModalDeal, setInvoiceModalDeal] =
+    React.useState<CommissionDealRow | null>(null)
+  const [pendingStatusChange, setPendingStatusChange] = React.useState<{
+    deal: CommissionDealRow
+    nextStatus: string
+  } | null>(null)
+  const [isUpdatingStatus, setIsUpdatingStatus] = React.useState<boolean>(false)
+  const [exportConfirmOpen, setExportConfirmOpen] = React.useState<boolean>(false)
+  const [isExporting, setIsExporting] = React.useState<boolean>(false)
+
+  React.useEffect(() => {
+    const controller = new AbortController()
+    const params = new URLSearchParams({ status: filterStatus })
+    if (appliedSearch) params.set("search", appliedSearch)
+
+    fetch(`/api/commissions?${params.toString()}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          throw new Error(body?.error || `Failed to load commissions (${res.status})`)
+        }
+        return body as CommissionsPayload
+      })
+      .then((payload) => {
+        setData(payload)
+        setLoadError(null)
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        setLoadError(
+          err instanceof Error ? err.message : "Failed to load commissions ledger."
+        )
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setIsLoading(false)
+        }
+      })
+
+    return () => controller.abort()
+  }, [filterStatus, appliedSearch, reloadNonce])
+
+  const triggerReload = () => {
+    setIsLoading(true)
+    setLoadError(null)
+    setReloadNonce((n) => n + 1)
+  }
+
+  const taxConfig = data?.taxConfig
+  const deals = data?.deals || []
+  const counts = data?.counts || { all: 0, received: 0, invoiced: 0, pending: 0, overdue: 0 }
+  const metrics = data?.metrics
+  const slaDays = data?.slaDays ?? 45
+  const isSelfScope = data?.scope === "self"
+
+  const handlePropertySelect = (propId: string) => {
     setSelectedPropId(propId)
-    const prop = properties.find((p) => p.id === propId)
+    const prop = data?.options.properties.find((p) => p.id === propId)
     if (prop) {
       setPropertyTitle(prop.title)
       setLocality(prop.locality || "")
       setBuilder(prop.builder || "")
-      setDealValueNum(prop.price || 0)
-    }
-  }
-
-  // Auto-fill lead details when lead selected
-  const handleLeadChange = (leadId: string) => {
-    setSelectedLeadId(leadId)
-    const lead = leads.find((l) => l.id === leadId)
-    if (lead) {
-      setCustomLeadName(lead.name)
-      if (lead.assignedAgent) {
-        setAgentName(lead.assignedAgent)
+      if (prop.priceRupees > 0) {
+        setDealValueRupees(String(prop.priceRupees))
       }
     }
   }
 
-  // Dynamic calculations for the new deal modal
-  const computedCommissionAmount = Math.round((dealValueNum * (parseFloat(commissionRate) || 2)) / 100)
-  const computedAgentSplitAmount = Math.round((computedCommissionAmount * agentSplitPercent) / 100)
-
-  const formatRupee = (num: number) => {
-    if (num >= 10000000) {
-      return `₹${(num / 10000000).toFixed(2)} Cr`
-    }
-    if (num >= 100000) {
-      return `₹${(num / 100000).toFixed(2)} L`
-    }
-    return `₹${num.toLocaleString("en-IN")}`
-  }
-
-  const handleAddDeal = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const clientName = customLeadName || (selectedLeadId ? leads.find((l) => l.id === selectedLeadId)?.name : "") || "Client"
-    const propName = propertyTitle || "Closed Unit"
-    const rateNum = parseFloat(commissionRate) || 2.0
-
-    const createdDeal = await store.createDeal({
-      ...(selectedLeadId ? { leadId: selectedLeadId } : {}),
-      leadName: clientName,
-      propertyTitle: propName,
-      locality: locality || "",
-      builder: builder || "",
-      dealValue: formatRupee(dealValueNum),
-      commissionRate: rateNum,
-      commissionAmount: formatRupee(computedCommissionAmount),
-      agentSplit: formatRupee(computedAgentSplitAmount),
-      agentName: agentName || activeAgent.name || "Unassigned",
-      status: "Invoice sent",
-      date: new Date().toISOString().split("T")[0],
-    })
-    if (!createdDeal) return
-
-    if (selectedLeadId) {
-      await store.moveLeadStage(selectedLeadId, "Won", agentName || activeAgent.name)
-    }
-
-    setDialogOpen(false)
-    setCustomLeadName("")
-    setSelectedLeadId("")
-    setSelectedPropId("")
-    toast.success("Deal Closure Registered", {
-      description: `Commission invoice of ${formatRupee(computedCommissionAmount)} logged for ${builder || propName}.`,
-    })
-  }
-
-  const handleUpdateDealStatus = async (dealId: string, newStatus: DealPayoutStatus) => {
-    const res = await store.updateDealStatus(dealId, newStatus)
-    if (res.success) {
-      toast.success("Payout Status Updated", {
-        description: `Deal status updated to "${newStatus}".`,
-      })
-    }
-  }
-
-  const handleSendReminder = (deal: Deal) => {
-    const builderName = deal.builder || "Accounts Team"
-    const matchedLead = leads.find((l) => l.name.toLowerCase() === deal.leadName.toLowerCase())
-    const cleanPhone = (matchedLead?.mobile || "").replace(/\D/g, "").slice(-10)
-    const message = encodeURIComponent(
-      `Hello ${builderName},\n\nThis is regarding the brokerage payout for deal *${deal.leadName} (${deal.propertyTitle})*:\n• Deal Value: ${deal.dealValue}\n• Brokerage Due (${deal.commissionRate}%): *${deal.commissionAmount}*\n• Status: ${deal.status}\n\nKindly confirm RTGS/NEFT transaction reference.\n\nThank you`
+  const handleOpenTaxConfig = () => {
+    setTaxError(null)
+    setCfgSacCode(taxConfig?.sacCode || "")
+    setCfgGstRate(
+      taxConfig?.gstRatePct !== null && taxConfig?.gstRatePct !== undefined
+        ? String(taxConfig.gstRatePct)
+        : ""
     )
-
-    window.open(cleanPhone ? `https://wa.me/91${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`, "_blank", "noopener,noreferrer")
-
-    toast.success("Payment Reminder Ready", {
-      description: `Opened WhatsApp reminder draft for ${builderName}.`,
-    })
+    setCfgTdsApplicable(Boolean(taxConfig?.tdsApplicable))
+    setCfgTdsRate(
+      taxConfig?.tdsRatePct !== null && taxConfig?.tdsRatePct !== undefined
+        ? String(taxConfig.tdsRatePct)
+        : "0"
+    )
+    setTaxModalOpen(true)
   }
 
-  // Dynamic KPI scorecards
-  const totalEarnedMonth = React.useMemo(() => {
-    return deals
-      .filter((d) => d.status === "Received")
-      .reduce((acc, d) => {
-        const cleaned = d.commissionAmount.replace(/[^0-9.]/g, "")
-        const num = parseFloat(cleaned) || 0
-        return acc + num
-      }, 0)
-  }, [deals])
+  const handleSaveTaxConfig = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setTaxError(null)
+    const sac = cfgSacCode.trim()
+    const gstNum = Number(cfgGstRate)
+    const tdsNum = cfgTdsApplicable ? Number(cfgTdsRate) : 0
 
-  const totalPendingPayout = React.useMemo(() => {
-    return deals
-      .filter((d) => d.status === "Invoice sent" || d.status === "Pending")
-      .reduce((acc, d) => {
-        const cleaned = d.commissionAmount.replace(/[^0-9.]/g, "")
-        const num = parseFloat(cleaned) || 0
-        return acc + num
-      }, 0)
-  }, [deals])
+    if (!/^\d{6}$/.test(sac)) {
+      setTaxError("SAC code must be exactly 6 digits (confirm with your CA).")
+      return
+    }
+    if (!Number.isFinite(gstNum) || gstNum < 0 || gstNum > 28) {
+      setTaxError("GST rate % must be between 0 and 28.")
+      return
+    }
+    if (cfgTdsApplicable && (!Number.isFinite(tdsNum) || tdsNum <= 0 || tdsNum > 20)) {
+      setTaxError("Enter a valid TDS rate % between 0.01 and 20.")
+      return
+    }
 
-  const totalOverdue = React.useMemo(() => {
-    return deals
-      .filter((d) => d.status === "Overdue 12d")
-      .reduce((acc, d) => {
-        const cleaned = d.commissionAmount.replace(/[^0-9.]/g, "")
-        const num = parseFloat(cleaned) || 0
-        return acc + num
-      }, 0)
-  }, [deals])
+    setIsSavingTax(true)
+    try {
+      const res = await fetch("/api/commissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_tax_config",
+          taxConfig: {
+            sacCode: sac,
+            gstRatePct: gstNum,
+            tdsApplicable: cfgTdsApplicable,
+            tdsRatePct: tdsNum,
+          },
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setTaxError(body?.error || "Failed to save tax configuration.")
+        return
+      }
+      setTaxModalOpen(false)
+      triggerReload()
+      toast.success("Organisation SAC & Tax Configuration Saved")
+    } catch {
+      setTaxError("Network error while saving tax configuration.")
+    } finally {
+      setIsSavingTax(false)
+    }
+  }
 
-  const overdueCount = deals.filter((d) => d.status === "Overdue 12d").length
+  // Live Decimal-safe preview for Record Closed Deal modal
+  const livePreview = React.useMemo(() => {
+    const val = Number(dealValueRupees)
+    const rate = Number(commissionRate)
+    const agSplit = Number(agentSplitPct)
+    const coSplit = Number(agencySplitPct)
+    if (
+      !Number.isFinite(val) ||
+      val <= 0 ||
+      !Number.isFinite(rate) ||
+      rate <= 0 ||
+      !Number.isFinite(agSplit) ||
+      !Number.isFinite(coSplit) ||
+      Math.abs(agSplit + coSplit - 100) >= 0.001
+    ) {
+      return null
+    }
+    try {
+      return computeCommissionServerSide({
+        dealValueRupees: dealValueRupees.trim(),
+        brokerageRatePct: commissionRate.trim(),
+        agentSplitPct: agentSplitPct.trim(),
+        gstRatePct: taxConfig?.isConfigured ? taxConfig.gstRatePct : null,
+        tdsRatePct:
+          taxConfig?.isConfigured && taxConfig.tdsApplicable
+            ? taxConfig.tdsRatePct
+            : null,
+      })
+    } catch {
+      return null
+    }
+  }, [dealValueRupees, commissionRate, agentSplitPct, agencySplitPct, taxConfig])
 
-  // Filtered deals
-  const filteredDeals = React.useMemo(() => {
-    return deals.filter((d) => {
-      const matchesSearch =
-        d.leadName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.propertyTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.builder.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.agentName.toLowerCase().includes(searchQuery.toLowerCase())
+  const handleCreateDealSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setDealFormError(null)
 
-      if (!matchesSearch) return false
+    const valNum = Number(dealValueRupees)
+    const rateNum = Number(commissionRate)
+    const agSplitNum = Number(agentSplitPct)
+    const coSplitNum = Number(agencySplitPct)
 
-      if (filterStatus === "all") return true
-      if (filterStatus === "received") return d.status === "Received"
-      if (filterStatus === "invoiced") return d.status === "Invoice sent"
-      if (filterStatus === "overdue") return d.status === "Overdue 12d"
-      if (filterStatus === "pending") return d.status === "Pending"
-      return true
+    if (!selectedLeadId) {
+      setDealFormError("Select a buyer lead from your CRM pipeline.")
+      return
+    }
+    if (!propertyTitle.trim() || !builder.trim()) {
+      setDealFormError("Property title and developer / builder name are required.")
+      return
+    }
+    if (!Number.isFinite(valNum) || valNum <= 0) {
+      setDealFormError("Sale consideration must be a positive INR amount.")
+      return
+    }
+    if (!Number.isFinite(rateNum) || rateNum < 0.1 || rateNum > 25) {
+      setDealFormError("Brokerage rate % must be between 0.1% and 25%.")
+      return
+    }
+    if (
+      !Number.isFinite(agSplitNum) ||
+      !Number.isFinite(coSplitNum) ||
+      agSplitNum < 0 ||
+      coSplitNum < 0 ||
+      Math.abs(agSplitNum + coSplitNum - 100) >= 0.001
+    ) {
+      setDealFormError("Agent split % and Agency split % must total exactly 100%.")
+      return
+    }
+
+    setIsCreatingDeal(true)
+    try {
+      const res = await fetch("/api/commissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          leadId: selectedLeadId,
+          ...(selectedPropId ? { propertyId: selectedPropId } : {}),
+          propertyTitle: propertyTitle.trim(),
+          locality: locality.trim(),
+          builder: builder.trim(),
+          dealValueRupees: dealValueRupees.trim(),
+          commissionRate: rateNum,
+          agentSplitPct: agSplitNum,
+          agencySplitPct: coSplitNum,
+          ...(selectedAgentId ? { agentId: selectedAgentId } : {}),
+          initialStatus,
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setDealFormError(payload?.error || "Failed to record closed deal.")
+        return
+      }
+      setDealModalOpen(false)
+      setSelectedLeadId("")
+      setSelectedPropId("")
+      setPropertyTitle("")
+      setLocality("")
+      setBuilder("")
+      setDealValueRupees("")
+      await store.syncFromServer(true)
+      triggerReload()
+      toast.success("Closed Deal Recorded", {
+        description: "Computed commission, tax, and split persisted in PostgreSQL.",
+      })
+    } catch {
+      setDealFormError("Network error while recording deal.")
+    } finally {
+      setIsCreatingDeal(false)
+    }
+  }
+
+  const handleConfirmStatusChange = async () => {
+    if (!pendingStatusChange) return
+    setIsUpdatingStatus(true)
+    try {
+      const res = await fetch("/api/commissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: pendingStatusChange.deal.id,
+          status: pendingStatusChange.nextStatus,
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast.error(body?.error || "Failed to update deal status.")
+        return
+      }
+      setPendingStatusChange(null)
+      await store.syncFromServer(true)
+      triggerReload()
+      toast.success("Payout Status Updated")
+    } catch {
+      toast.error("Network error while updating payout status.")
+    } finally {
+      setIsUpdatingStatus(false)
+    }
+  }
+
+  const handleExportGstLedger = async () => {
+    if (!isAdmin) return
+    setIsExporting(true)
+    try {
+      const res = await fetch("/api/commissions/export")
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        toast.error(err?.error || "Export failed or rate limited.")
+        return
+      }
+      const disp = res.headers.get("Content-Disposition") || ""
+      const match = /filename="?([^";]+)"?/i.exec(disp)
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = match?.[1] || "gst-commissions-ledger.csv"
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+
+      setExportConfirmOpen(false)
+      toast.success("GST Brokerage Ledger Exported", {
+        description: "CSV downloaded and AuditLog entry recorded.",
+      })
+    } catch {
+      toast.error("Network error while exporting CSV.")
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
+  const handleSendManualReminder = (deal: CommissionDealRow) => {
+    const builderName = deal.builder || "Accounts Team"
+    const msg = encodeURIComponent(
+      `Hello ${builderName},\n\nFollowing up on brokerage invoice for *${deal.leadName} (${deal.propertyTitle})*:\n• Gross Commission (${deal.commissionRate}%): ${formatInrExact(deal.commissionInr)}\n• Net Payable: ${deal.netPayableInr ? formatInrExact(deal.netPayableInr) : formatInrExact(deal.commissionInr)}\n• Status: ${deal.status}\n\nKindly share payment reference when remitted.`
+    )
+    window.open(`https://wa.me/?text=${msg}`, "_blank", "noopener,noreferrer")
+    toast.info("WhatsApp draft opened", {
+      description: `Manual payment reminder prepared for ${builderName}.`,
     })
-  }, [deals, searchQuery, filterStatus])
+  }
 
   return (
     <div className="flex-1 p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#0F766E] bg-[#E3F2EF] px-2.5 py-0.5 rounded-full">
-              Finance &amp; Revenue Desk
+              {isSelfScope ? "My Splits & Deals" : "Finance & Revenue Desk"}
             </span>
-            <span className="text-xs text-[#5B6B65]">· Q4 FY 2026-27</span>
+            <span className="text-xs text-[#5B6B65]">
+              · {getIndianFinancialQuarterLabel()}
+            </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-[#14211C] mt-1">
             Deals &amp; Commissions Ledger
           </h1>
           <p className="text-sm text-[#5B6B65] mt-0.5">
-            Builder commission ledger, automated invoice reminders, GST reconciliation, and agent splits distribution.
+            Developer brokerage tracking, Decimal-computed tax &amp; splits, and {slaDays}-day invoice SLA monitoring.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <Button
             type="button"
-            onClick={() => {
-              toast.success("GST Brokerage Report Exported", {
-                description: `Exported ${deals.length} deal records as GST-compliant CSV ledger.`,
-              })
-            }}
-            className="border border-[#CCD4CE] bg-white text-[#14211C] hover:text-[#14211C] hover:bg-[#EEF1EF] text-xs h-9 px-3 flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+            variant="outline"
+            onClick={triggerReload}
+            disabled={isLoading}
+            className="h-9 px-3 text-xs border-[#CCD4CE] bg-white cursor-pointer"
+          >
+            <RefreshCw className={`size-3.5 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleOpenTaxConfig}
+              className="h-9 px-3 text-xs border-[#CCD4CE] bg-white cursor-pointer"
+            >
+              <Settings2 className="size-3.5 mr-1.5 text-[#0F766E]" />
+              Tax Settings
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            disabled={!isAdmin || counts.all === 0 || isExporting || isLoading}
+            title={
+              !isAdmin
+                ? "Admin role required to export GST ledger"
+                : counts.all === 0
+                  ? "No deals to export"
+                  : "Export GST Commissions CSV"
+            }
+            onClick={() => setExportConfirmOpen(true)}
+            className="border border-[#CCD4CE] bg-white text-[#14211C] hover:bg-[#EEF1EF] text-xs h-9 px-3 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download className="size-3.5 text-[#0F766E]" />
             <span>Export GST Ledger</span>
           </Button>
 
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <Dialog
+            open={dealModalOpen}
+            onOpenChange={(open) => {
+              setDealModalOpen(open)
+              if (!open) setDealFormError(null)
+            }}
+          >
             <DialogTrigger asChild>
-              <Button className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold rounded-lg px-4 py-2 flex items-center gap-2 shadow-sm cursor-pointer h-9 text-xs">
+              <Button className="bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold rounded-lg px-4 h-9 text-xs flex items-center gap-2 shadow-sm cursor-pointer">
                 <Plus className="size-4" />
                 <span>Record Closed Deal</span>
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto">
-              <form onSubmit={handleAddDeal}>
+            <DialogContent className="sm:max-w-[580px] max-h-[92vh] overflow-y-auto bg-white border border-[#CCD4CE] text-[#14211C]">
+              <form onSubmit={handleCreateDealSubmit}>
                 <DialogHeader>
                   <DialogTitle className="text-lg font-bold text-[#14211C]">
-                    Register Closed Deal &amp; Brokerage
+                    Record Closed Deal &amp; Brokerage
                   </DialogTitle>
                   <DialogDescription className="text-xs text-[#5B6B65]">
-                    Record closing details to compute developer brokerage rate and automatic agent split.
+                    All commission, GST, TDS, net payable, and split figures are calculated authoritatively on the server.
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="grid gap-4 py-4 text-xs">
-                  {/* Select Won Lead or Custom */}
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="leadSelect" className="text-xs font-semibold text-[#14211C]">
-                      Select Buyer / Lead (Won or In Negotiation)
-                    </Label>
-                    <Select value={selectedLeadId} onValueChange={handleLeadChange}>
-                      <SelectTrigger id="leadSelect" className="text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                        <SelectValue placeholder="Choose from CRM leads catalog..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {leads.map((l) => (
-                          <SelectItem key={l.id} value={l.id} className="text-xs">
-                            {l.name} · {l.bhk} ({l.locality}) — Stage: {l.status}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="client" className="text-xs font-semibold text-[#14211C]">
-                      Client Name
-                    </Label>
-                    <Input
-                      id="client"
-                      value={customLeadName}
-                      onChange={(e) => setCustomLeadName(e.target.value)}
-                      placeholder="e.g. Anand Kulkarni"
-                      className="text-xs bg-white border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B] placeholder:opacity-100"
-                      required
-                    />
-                  </div>
-
-                  {/* Select Property */}
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="propSelect" className="text-xs font-semibold text-[#14211C]">
-                      Select Inventory Unit (Catalog)
-                    </Label>
-                    <Select value={selectedPropId} onValueChange={handlePropertyChange}>
-                      <SelectTrigger id="propSelect" className="text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                        <SelectValue placeholder="Select property unit..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {properties.map((p) => (
-                          <SelectItem key={p.id} value={p.id} className="text-xs">
-                            {p.title} · {p.locality} ({p.priceDisplay})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-3.5 py-4 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="grid gap-1.5">
-                      <Label htmlFor="prop" className="text-xs font-semibold text-[#14211C]">Unit / Project Name</Label>
+                      <Label className="text-xs font-semibold">Buyer / Lead *</Label>
+                      <Select value={selectedLeadId} onValueChange={setSelectedLeadId}>
+                        <SelectTrigger className="text-xs bg-white border-[#CCD4CE]">
+                          <SelectValue placeholder="Select CRM lead..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(data?.options.leads || []).map((l) => (
+                            <SelectItem key={l.id} value={l.id} className="text-xs">
+                              {l.name} {l.locality ? `· ${l.locality}` : ""} ({l.status})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">Linked Property (Optional)</Label>
+                      <Select value={selectedPropId} onValueChange={handlePropertySelect}>
+                        <SelectTrigger className="text-xs bg-white border-[#CCD4CE]">
+                          <SelectValue placeholder="Link inventory unit..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(data?.options.properties || []).map((p) => (
+                            <SelectItem key={p.id} value={p.id} className="text-xs">
+                              {p.title} ({p.priceDisplay})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">Property / Unit Title *</Label>
                       <Input
-                        id="prop"
                         value={propertyTitle}
                         onChange={(e) => setPropertyTitle(e.target.value)}
-                        placeholder="Unit or project title"
-                        className="text-xs bg-white border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B]"
+                        placeholder="e.g. Skyline Tower B-1204"
                         required
                       />
                     </div>
                     <div className="grid gap-1.5">
-                      <Label htmlFor="builder" className="text-xs font-semibold text-[#14211C]">Developer / Builder</Label>
+                      <Label className="text-xs font-semibold">Developer / Builder *</Label>
                       <Input
-                        id="builder"
                         value={builder}
                         onChange={(e) => setBuilder(e.target.value)}
-                        placeholder="Developer or builder"
-                        className="text-xs bg-white border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B]"
+                        placeholder="Developer legal name"
                         required
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="grid gap-1.5">
-                      <Label htmlFor="locality" className="text-xs font-semibold text-[#14211C]">Locality</Label>
+                      <Label className="text-xs font-semibold">Locality</Label>
                       <Input
-                        id="locality"
                         value={locality}
                         onChange={(e) => setLocality(e.target.value)}
-                        placeholder="Locality"
-                        className="text-xs bg-white border-[#CCD4CE] text-[#14211C]"
+                        placeholder="Micro-market"
                       />
                     </div>
                     <div className="grid gap-1.5">
-                      <Label htmlFor="valNum" className="text-xs font-semibold text-[#14211C]">
-                        Sale Consideration (₹)
-                      </Label>
+                      <Label className="text-xs font-semibold">Sale Consideration (₹) *</Label>
                       <Input
-                        id="valNum"
                         type="number"
-                        value={dealValueNum}
-                        onChange={(e) => setDealValueNum(Number(e.target.value))}
-                        className="text-xs bg-white border-[#CCD4CE] text-[#14211C]"
+                        step="0.01"
+                        min="1"
+                        value={dealValueRupees}
+                        onChange={(e) => setDealValueRupees(e.target.value)}
+                        placeholder="e.g. 15000000"
                         required
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-3">
                     <div className="grid gap-1.5">
-                      <Label htmlFor="rate" className="text-xs font-semibold text-[#14211C]">
-                        Developer Brokerage Rate (%)
-                      </Label>
-                      <Select value={commissionRate} onValueChange={setCommissionRate}>
-                        <SelectTrigger id="rate" className="text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                          <SelectValue />
+                      <Label className="text-xs font-semibold">Brokerage % *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0.1"
+                        max="25"
+                        value={commissionRate}
+                        onChange={(e) => setCommissionRate(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">Agent Split % *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={agentSplitPct}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setAgentSplitPct(v)
+                          const n = Number(v)
+                          if (Number.isFinite(n) && n >= 0 && n <= 100) {
+                            setAgencySplitPct(String(Number((100 - n).toFixed(2))))
+                          }
+                        }}
+                        required
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">Agency Split % *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="100"
+                        value={agencySplitPct}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setAgencySplitPct(v)
+                          const n = Number(v)
+                          if (Number.isFinite(n) && n >= 0 && n <= 100) {
+                            setAgentSplitPct(String(Number((100 - n).toFixed(2))))
+                          }
+                        }}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label className="text-xs font-semibold">Closing Agent</Label>
+                      <Select value={selectedAgentId} onValueChange={setSelectedAgentId}>
+                        <SelectTrigger className="text-xs bg-white border-[#CCD4CE]">
+                          <SelectValue placeholder={`Default: ${activeAgent.name}`} />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="1.5">1.5% (Standard Commercial)</SelectItem>
-                          <SelectItem value="2.0">2.0% (Standard Residential)</SelectItem>
-                          <SelectItem value="2.5">2.5% (Special Builder Slab)</SelectItem>
-                          <SelectItem value="3.0">3.0% (Exclusive Mandate)</SelectItem>
+                          {(data?.options.agents || []).map((ag) => (
+                            <SelectItem key={ag.id} value={ag.id} className="text-xs">
+                              {ag.name} ({ag.role})
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
-
                     <div className="grid gap-1.5">
-                      <Label htmlFor="split" className="text-xs font-semibold text-[#14211C]">
-                        Agent Split % ({agentSplitPercent}%)
-                      </Label>
+                      <Label className="text-xs font-semibold">Initial Invoice Status</Label>
                       <Select
-                        value={String(agentSplitPercent)}
-                        onValueChange={(val) => setAgentSplitPercent(Number(val))}
+                        value={initialStatus}
+                        onValueChange={(v) => setInitialStatus(v as "Invoice sent" | "Pending")}
                       >
-                        <SelectTrigger id="split" className="text-xs bg-white border-[#CCD4CE] text-[#14211C]">
+                        <SelectTrigger className="text-xs bg-white border-[#CCD4CE]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="40">40% Agent / 60% Agency</SelectItem>
-                          <SelectItem value="50">50% Agent / 50% Agency (Standard)</SelectItem>
-                          <SelectItem value="60">60% Agent / 40% Agency (Senior)</SelectItem>
-                          <SelectItem value="70">70% Agent / 30% Agency (Top Producer)</SelectItem>
+                          <SelectItem value="Invoice sent">Invoice sent (starts {slaDays}d SLA)</SelectItem>
+                          <SelectItem value="Pending">Pending (not yet invoiced)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
 
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="agent" className="text-xs font-semibold text-[#14211C]">Closing Agent</Label>
-                    <Select value={agentName} onValueChange={setAgentName}>
-                      <SelectTrigger id="agent" className="text-xs bg-white border-[#CCD4CE] text-[#14211C]">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {agents.map((ag) => (
-                          <SelectItem key={ag.name} value={ag.name}>
-                            {ag.name} ({ag.role})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {/* Decimal-Safe Preview */}
+                  {livePreview && (
+                    <div className="p-3 bg-[#E3F2EF] rounded-lg border border-[#A2D2C8] space-y-1 text-xs text-[#0B4F49]">
+                      <div className="flex justify-between font-bold">
+                        <span>Gross Commission ({commissionRate}%):</span>
+                        <span>{formatInrExact(livePreview.brokerageDecimal)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>
+                          GST{taxConfig?.isConfigured ? ` (${taxConfig.gstRatePct}%)` : ""}:
+                        </span>
+                        <span>
+                          {livePreview.gstDecimal
+                            ? formatInrExact(livePreview.gstDecimal)
+                            : "— (Tax settings unconfigured)"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>
+                          TDS
+                          {taxConfig?.isConfigured && taxConfig.tdsApplicable
+                            ? ` (${taxConfig.tdsRatePct}%)`
+                            : ""}
+                          :
+                        </span>
+                        <span>
+                          {livePreview.tdsDecimal
+                            ? `- ${formatInrExact(livePreview.tdsDecimal)}`
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between font-bold border-t border-[#99C7BE] pt-1">
+                        <span>Net Payable:</span>
+                        <span>{formatInrExact(livePreview.netPayableDecimal)}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] pt-0.5">
+                        <span>
+                          Agent Split ({livePreview.agentSplitPctStr}%):{" "}
+                          {formatInrExact(livePreview.agentSplitDecimal)}
+                        </span>
+                        <span>
+                          Agency Share ({livePreview.agencySplitPctStr}%):{" "}
+                          {formatInrExact(livePreview.agencyShareDecimal)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
-                  {/* Live Calculation Preview Banner */}
-                  <div className="p-3 bg-[#E3F2EF] rounded-lg border border-[#A2D2C8] flex flex-col gap-1 text-xs text-[#0B4F49]">
-                    <div className="flex justify-between font-bold text-sm">
-                      <span>Total Brokerage Receivable:</span>
-                      <span>{formatRupee(computedCommissionAmount)}</span>
+                  {dealFormError && (
+                    <div className="p-2.5 rounded bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C]">
+                      {dealFormError}
                     </div>
-                    <div className="flex justify-between text-xs text-[#0F766E]">
-                      <span>Agent Split ({agentSplitPercent}% to {agentName}):</span>
-                      <span className="font-semibold">{formatRupee(computedAgentSplitAmount)}</span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-[#5B6B65] mt-1 pt-1 border-t border-[#CCD4CE]">
-                      <span>Agency Retained (18% GST Applicable on Invoice):</span>
-                      <span>{formatRupee(computedCommissionAmount - computedAgentSplitAmount)}</span>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
                 <DialogFooter>
                   <Button
                     type="submit"
-                    className="w-full bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold text-xs py-2"
+                    disabled={isCreatingDeal}
+                    className="w-full bg-[#0F766E] hover:bg-[#0d655e] text-white font-semibold text-xs py-2 cursor-pointer"
                   >
-                    Save Deal &amp; Generate GST Invoice
+                    {isCreatingDeal ? "Recording..." : "Save Deal & Compute Breakdown"}
                   </Button>
                 </DialogFooter>
               </form>
@@ -469,56 +811,97 @@ export default function CommissionsPage() {
         </div>
       </div>
 
+      {/* Tax Config Notice if unconfigured */}
+      {!isLoading && taxConfig && !taxConfig.isConfigured && (
+        <div className="bg-[#FFFBEB] border border-[#FDE68A] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#92400E]">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="size-4 shrink-0 mt-0.5 text-[#D97706]" />
+            <div>
+              <strong>Configure tax settings:</strong> No SAC code, GST rate, or TDS rate is configured for this organisation. New deals will omit GST/TDS until configured. Confirm exact SAC and GST/TDS rules with your CA.
+            </div>
+          </div>
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenTaxConfig}
+              className="h-8 px-3 text-xs bg-white border-[#F59E0B] text-[#92400E] cursor-pointer shrink-0"
+            >
+              Configure Tax Settings
+            </Button>
+          )}
+        </div>
+      )}
+
+      {loadError && (
+        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-4 flex items-center justify-between gap-3 text-xs text-[#B91C1C]">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={triggerReload}
+            className="h-7 px-3 text-xs bg-white border-[#FECACA] text-[#B91C1C]"
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* 4 Financial KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Received */}
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#5B6B65]">Received this Month</span>
+            <span className="text-xs font-medium text-[#5B6B65]">Received Commission</span>
             <div className="size-8 rounded-lg bg-[#E3F2EF] text-[#0F766E] flex items-center justify-center">
               <CheckCircle2 className="size-4" />
             </div>
           </div>
           <div className="my-2">
-            <div className="text-2xl md:text-3xl font-extrabold text-[#0F766E]">
-              ₹{totalEarnedMonth.toFixed(2)} L
-            </div>
-            <div className="text-[11px] text-[#0B4F49] font-medium flex items-center gap-1 mt-0.5">
-              <TrendingUp className="size-3" />
-              <span>
-                {deals.filter((d) => d.status === "Received").length} deals reconciled &amp; settled
-              </span>
+            {isLoading ? (
+              <div className="h-8 w-24 bg-[#EEF1EF] animate-pulse rounded" />
+            ) : (
+              <div className="text-2xl md:text-3xl font-extrabold text-[#0F766E]">
+                {metrics?.receivedFormatted || "—"}
+              </div>
+            )}
+            <div className="text-[11px] text-[#0B4F49] font-medium mt-0.5">
+              {counts.received} {counts.received === 1 ? "deal" : "deals"} marked received
             </div>
           </div>
           <div className="text-[11px] text-[#5B6B65] border-t border-[#EEF1EF] pt-2">
-            RTGS deposits verified in bank
+            Manual status ledger only
           </div>
         </Card>
 
-        {/* Card 2: Pending Brokerage */}
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#5B6B65]">Pending Invoices</span>
+            <span className="text-xs font-medium text-[#5B6B65]">Pending &amp; Invoiced</span>
             <div className="size-8 rounded-lg bg-[#FDEBD0] text-[#8A4B00] flex items-center justify-center">
               <Clock className="size-4" />
             </div>
           </div>
           <div className="my-2">
-            <div className="text-2xl md:text-3xl font-extrabold text-[#8A4B00]">
-              ₹{totalPendingPayout.toFixed(2)} L
-            </div>
-            <div className="text-[11px] text-[#8A4B00] font-medium flex items-center gap-1 mt-0.5">
-              <span>
-                {deals.filter((d) => d.status === "Invoice sent" || d.status === "Pending").length} invoices submitted
-              </span>
+            {isLoading ? (
+              <div className="h-8 w-24 bg-[#EEF1EF] animate-pulse rounded" />
+            ) : (
+              <div className="text-2xl md:text-3xl font-extrabold text-[#8A4B00]">
+                {metrics?.pendingFormatted || "—"}
+              </div>
+            )}
+            <div className="text-[11px] text-[#8A4B00] font-medium mt-0.5">
+              {metrics?.pendingCount ?? 0}{" "}
+              {(metrics?.pendingCount ?? 0) === 1 ? "deal" : "deals"} awaiting payout
             </div>
           </div>
           <div className="text-[11px] text-[#5B6B65] border-t border-[#EEF1EF] pt-2">
-            Under builder finance audit
+            {counts.invoiced} invoiced · {counts.pending} pending
           </div>
         </Card>
 
-        {/* Card 3: Overdue */}
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#5B6B65]">Overdue Brokerage</span>
@@ -527,19 +910,22 @@ export default function CommissionsPage() {
             </div>
           </div>
           <div className="my-2">
-            <div className="text-2xl md:text-3xl font-extrabold text-[#8F2A1D]">
-              ₹{totalOverdue.toFixed(2)} L
-            </div>
-            <div className="text-[11px] text-[#8F2A1D] font-medium flex items-center gap-1 mt-0.5">
-              <span>{overdueCount} payments passed 45-day SLA</span>
+            {isLoading ? (
+              <div className="h-8 w-24 bg-[#EEF1EF] animate-pulse rounded" />
+            ) : (
+              <div className="text-2xl md:text-3xl font-extrabold text-[#8F2A1D]">
+                {metrics?.overdueFormatted || "—"}
+              </div>
+            )}
+            <div className="text-[11px] text-[#8F2A1D] font-medium mt-0.5">
+              {counts.overdue} {counts.overdue === 1 ? "payment" : "payments"} overdue
             </div>
           </div>
           <div className="text-[11px] text-[#5B6B65] border-t border-[#EEF1EF] pt-2">
-            Automated WhatsApp escalation active
+            Based on {slaDays}-day invoice SLA
           </div>
         </Card>
 
-        {/* Card 4: Agent Splits (Computed from DB) */}
         <Card className="p-4 bg-white border border-[#E3E7E4] rounded-xl shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-[#5B6B65]">Agent Splits Pool</span>
@@ -548,49 +934,56 @@ export default function CommissionsPage() {
             </div>
           </div>
           <div className="my-2">
-            <div className="text-2xl md:text-3xl font-extrabold text-[#14211C]">
-              ₹{deals.reduce((sum, d) => {
-                const raw = parseFloat((d.agentSplit || "0").replace(/[^0-9.]/g, "")) || 0
-                if ((d.agentSplit || "").toLowerCase().includes("cr")) return sum + raw * 100
-                return sum + raw
-              }, 0).toFixed(2)} L
-            </div>
-            <div className="text-[11px] text-[#5B6B65] font-medium flex items-center gap-1 mt-0.5">
-              <span>{deals.length} tracked payout splits</span>
+            {isLoading ? (
+              <div className="h-8 w-24 bg-[#EEF1EF] animate-pulse rounded" />
+            ) : (
+              <div className="text-2xl md:text-3xl font-extrabold text-[#14211C]">
+                {metrics?.agentSplitsFormatted || "—"}
+              </div>
+            )}
+            <div className="text-[11px] text-[#5B6B65] font-medium mt-0.5">
+              {metrics?.trackedSplitsCount ?? 0} tracked split{" "}
+              {(metrics?.trackedSplitsCount ?? 0) === 1 ? "entry" : "entries"}
             </div>
           </div>
           <div className="text-[11px] text-[#5B6B65] border-t border-[#EEF1EF] pt-2">
-            {deals.length > 0
-              ? deals.slice(0, 2).map((d) => `${d.agentName} (${d.agentSplit})`).join(" · ")
-              : "No agent splits recorded yet"}
+            {isSelfScope ? "Your agent splits only" : "Sum of Decimal agent splits"}
           </div>
         </Card>
       </div>
 
       {/* Main Deals Ledger Table */}
       <Card className="p-5 bg-white border border-[#E3E7E4] rounded-xl shadow-xs flex flex-col gap-4">
-        {/* Filters and Search Bar */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
           {/* Status Tabs */}
           <div className="flex items-center gap-1.5 p-1 bg-[#F6F7F5] rounded-lg border border-[#E3E7E4] overflow-x-auto max-w-full">
             {[
-              { id: "all", label: "All Deals", count: deals.length },
-              { id: "received", label: "Received", count: deals.filter((d) => d.status === "Received").length },
-              { id: "invoiced", label: "Invoice Sent", count: deals.filter((d) => d.status === "Invoice sent").length },
-              { id: "overdue", label: "Overdue", count: deals.filter((d) => d.status === "Overdue 12d").length },
+              { id: "all", label: "All Deals", count: counts.all },
+              { id: "received", label: "Received", count: counts.received },
+              { id: "invoiced", label: "Invoice Sent", count: counts.invoiced },
+              { id: "pending", label: "Pending", count: counts.pending },
+              { id: "overdue", label: `Overdue (>${slaDays}d)`, count: counts.overdue },
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setFilterStatus(tab.id)}
-                className={`text-xs px-3 py-1.5 rounded-md font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${filterStatus === tab.id
-                  ? "bg-[#0F766E] text-white shadow-xs"
-                  : "text-[#5B6B65] hover:text-[#14211C] hover:bg-[#EEF1EF]"
-                  }`}
+                type="button"
+                onClick={() => {
+                  setIsLoading(true)
+                  setFilterStatus(tab.id)
+                }}
+                className={`text-xs px-3 py-1.5 rounded-md font-medium transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                  filterStatus === tab.id
+                    ? "bg-[#0F766E] text-white shadow-xs"
+                    : "text-[#5B6B65] hover:text-[#14211C] hover:bg-[#EEF1EF]"
+                }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${filterStatus === tab.id ? "bg-white/20 text-white" : "bg-[#E3E7E4] text-[#5B6B65]"
-                    }`}
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                    filterStatus === tab.id
+                      ? "bg-white/20 text-white"
+                      : "bg-[#E3E7E4] text-[#5B6B65]"
+                  }`}
                 >
                   {tab.count}
                 </span>
@@ -598,192 +991,237 @@ export default function CommissionsPage() {
             ))}
           </div>
 
-          {/* Search Box */}
-          <div className="relative w-full md:w-64">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-[#5B6B65]" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search client, builder, agent..."
-              className="pl-8 h-8 text-xs bg-[#F6F7F5] border-[#CCD4CE] text-[#14211C] placeholder:text-[#64748B] placeholder:opacity-100"
-            />
-          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              setIsLoading(true)
+              setAppliedSearch(searchInput.trim())
+            }}
+            className="flex gap-2 w-full md:w-72"
+          >
+            <div className="relative flex-1">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 size-3.5 text-[#5B6B65]" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search buyer, builder, agent..."
+                className="pl-8 h-8 text-xs bg-[#F6F7F5] border-[#CCD4CE]"
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="outline"
+              className="h-8 px-3 text-xs border-[#CCD4CE] cursor-pointer"
+            >
+              Filter
+            </Button>
+          </form>
         </div>
 
-        {/* Ledger Table */}
+        {/* Table */}
         <div className="overflow-x-auto border border-[#EEF1EF] rounded-lg">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[#F9FAF9] border-b border-[#EEF1EF] text-[#5B6B65]">
-                <th className="py-3 px-3.5 font-semibold">Deal &amp; Buyer</th>
-                <th className="py-3 px-3 font-semibold">Developer / Builder</th>
+                <th className="py-3 px-3 font-semibold">Deal &amp; Buyer</th>
+                <th className="py-3 px-3 font-semibold">Developer / Dates</th>
                 <th className="py-3 px-3 font-semibold">Sale Consideration</th>
-                <th className="py-3 px-3 font-semibold text-center">Brokerage %</th>
-                <th className="py-3 px-3 font-semibold">Total Commission</th>
+                <th className="py-3 px-3 font-semibold">Brokerage % &amp; Gross</th>
+                <th className="py-3 px-3 font-semibold">GST / TDS / Net Payable</th>
                 <th className="py-3 px-3 font-semibold">Agent Split</th>
                 <th className="py-3 px-3 font-semibold text-center">Payout Status</th>
-                <th className="py-3 px-3.5 font-semibold text-right">Actions</th>
+                <th className="py-3 px-3 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EEF1EF]">
-              {filteredDeals.length === 0 ? (
+              {isLoading &&
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={`cskel-${idx}`}>
+                    <td colSpan={8} className="py-3.5 px-3">
+                      <div className="h-6 bg-[#EEF1EF] animate-pulse rounded w-full" />
+                    </td>
+                  </tr>
+                ))}
+
+              {!isLoading && deals.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs text-[#5B6B65]">
-                    No deals match the selected criteria.
+                  <td colSpan={8} className="py-10 text-center text-xs text-[#5B6B65]">
+                    No deals recorded or matching the selected filter yet. Configure tax settings and click &quot;+ Record Closed Deal&quot; to log your first brokerage ledger entry.
                   </td>
                 </tr>
-              ) : (
-                filteredDeals.map((d) => (
+              )}
+
+              {!isLoading &&
+                deals.map((d) => (
                   <tr key={d.id} className="hover:bg-[#F9FAF9] transition-colors">
-                    <td className="py-3.5 px-3.5">
+                    <td className="py-3.5 px-3">
                       <div className="font-bold text-[#14211C]">{d.leadName}</div>
-                      <div className="text-[11px] text-[#5B6B65] flex items-center gap-1">
-                        <Building className="size-3 text-[#0F766E]" />
-                        <span>{d.propertyTitle}</span>
-                        <span>· {d.locality}</span>
+                      <div className="text-[11px] text-[#5B6B65] flex items-center gap-1 mt-0.5">
+                        <Building className="size-3 text-[#0F766E] shrink-0" />
+                        <span>{d.propertyTitle || "—"}</span>
+                        {d.locality ? <span>· {d.locality}</span> : null}
                       </div>
                     </td>
 
                     <td className="py-3.5 px-3">
-                      <div className="font-semibold text-[#14211C]">{d.builder}</div>
+                      <div className="font-semibold text-[#14211C]">{d.builder || "—"}</div>
                       <div className="text-[10px] text-[#5B6B65]">Closed: {d.date}</div>
+                      {d.invoicedAt && (
+                        <div className="text-[10px] text-[#5B6B65]">
+                          Invoiced: {d.invoicedAt}
+                          {d.daysSinceInvoice !== null ? ` (${d.daysSinceInvoice}d)` : ""}
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-3.5 px-3 font-bold text-[#14211C]">
-                      {d.dealValue}
-                    </td>
-
-                    <td className="py-3.5 px-3 text-center">
-                      <span className="font-semibold px-2 py-0.5 rounded-full bg-[#E3F2EF] text-[#0F766E] text-[11px]">
-                        {d.commissionRate}%
-                      </span>
+                      {d.dealValueFormatted}
                     </td>
 
                     <td className="py-3.5 px-3">
-                      <div className="font-extrabold text-[#0F766E] text-sm">
-                        {d.commissionAmount}
+                      <div className="font-extrabold text-[#0F766E]">
+                        {d.commissionFormatted}
                       </div>
-                      <div className="text-[10px] text-[#5B6B65]">+ 18% GST (Taxable)</div>
+                      <div className="text-[10px] text-[#5B6B65]">
+                        Rate: {d.commissionRate}%
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-3 text-[11px] space-y-0.5">
+                      <div>
+                        <span className="text-[#5B6B65]">GST: </span>
+                        <span className="font-semibold text-[#14211C]">{d.gstFormatted}</span>
+                        {d.gstRatePct !== null && (
+                          <span className="text-[#5B6B65]"> ({d.gstRatePct}%)</span>
+                        )}
+                      </div>
+                      <div>
+                        <span className="text-[#5B6B65]">TDS: </span>
+                        <span className="font-semibold text-[#14211C]">{d.tdsFormatted}</span>
+                        {d.tdsRatePct !== null && d.tdsRatePct > 0 && (
+                          <span className="text-[#5B6B65]"> ({d.tdsRatePct}%)</span>
+                        )}
+                      </div>
+                      <div className="font-bold text-[#0F766E]">
+                        Net: {d.netPayableFormatted}
+                      </div>
                     </td>
 
                     <td className="py-3.5 px-3">
-                      <div className="font-semibold text-[#14211C]">{d.agentSplit}</div>
-                      <div className="text-[10px] text-[#5B6B65] flex items-center gap-1">
+                      <div className="font-semibold text-[#14211C]">
+                        {d.agentSplitFormatted}
+                        {d.agentSplitPct !== null && (
+                          <span className="text-[10px] text-[#5B6B65]">
+                            {" "}
+                            ({d.agentSplitPct}%)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#5B6B65] flex items-center gap-1 mt-0.5">
                         <User className="size-2.5" />
                         <span>{d.agentName}</span>
                       </div>
                     </td>
 
                     <td className="py-3.5 px-3 text-center">
-                      <Select
-                        value={d.status}
-                        onValueChange={(val) => handleUpdateDealStatus(d.id, val as DealPayoutStatus)}
-                      >
-                        <SelectTrigger
-                          className={`h-7 px-2.5 py-0 text-[11px] font-bold rounded-full border-none shadow-none inline-flex items-center gap-1.5 ${d.status === "Received"
-                            ? "bg-[#E3F2EF] text-[#0B4F49]"
-                            : d.status === "Invoice sent"
-                              ? "bg-[#FDEBD0] text-[#8A4B00]"
-                              : d.status === "Overdue 12d"
-                                ? "bg-[#FBE0DC] text-[#8F2A1D]"
-                                : "bg-[#EEF1EF] text-[#5B6B65]"
-                            }`}
+                      {isAdmin ? (
+                        <Select
+                          value={d.rawStatus}
+                          onValueChange={(val) => {
+                            if (val !== d.rawStatus) {
+                              setPendingStatusChange({ deal: d, nextStatus: val })
+                            }
+                          }}
                         >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="text-xs">
-                          <SelectItem value="Received">Received (Settled)</SelectItem>
-                          <SelectItem value="Invoice sent">Invoice Sent</SelectItem>
-                          <SelectItem value="Overdue 12d">Overdue 12d (Escalate)</SelectItem>
-                          <SelectItem value="Pending">Pending Audit</SelectItem>
-                          <SelectItem value="Draft">Draft</SelectItem>
-                        </SelectContent>
-                      </Select>
+                          <SelectTrigger
+                            className={`h-7 px-2.5 py-0 text-[11px] font-bold rounded-full border-none shadow-none inline-flex items-center gap-1 ${
+                              d.status === "Received"
+                                ? "bg-[#E3F2EF] text-[#0B4F49]"
+                                : d.status === "Overdue"
+                                  ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                                  : d.status === "Invoice sent"
+                                    ? "bg-[#FDEBD0] text-[#8A4B00]"
+                                    : "bg-[#EEF1EF] text-[#5B6B65]"
+                            }`}
+                          >
+                            <SelectValue>{d.status}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent className="text-xs">
+                            <SelectItem value="Pending">Pending</SelectItem>
+                            <SelectItem value="Invoice sent">Invoice sent</SelectItem>
+                            <SelectItem value="Overdue">Overdue</SelectItem>
+                            <SelectItem value="Received">Received</SelectItem>
+                            <SelectItem value="Cancelled">Cancelled</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F1F5F9] text-[#334155]">
+                          {d.status}
+                        </span>
+                      )}
                     </td>
 
-                    <td className="py-3.5 px-3.5 text-right">
+                    <td className="py-3.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
-                        {/* View Invoice Modal Button */}
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={() => setInvoiceModalDeal(d)}
-                          className="text-[#0F766E] hover:text-[#0d655e] hover:bg-[#E3F2EF] text-xs h-7 px-2"
-                          title="View Tax Invoice"
+                          className="text-[#0F766E] hover:bg-[#E3F2EF] text-xs h-7 px-2 cursor-pointer"
                         >
                           <Receipt className="size-3.5 mr-1" />
-                          <span>Invoice</span>
+                          Invoice
                         </Button>
-
-                        {/* Remind Button for non-received */}
                         {d.status !== "Received" && (
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleSendReminder(d)}
-                            className="text-[#8A4B00] hover:text-[#703c00] hover:bg-[#FDEBD0] text-xs h-7 px-2"
-                            title="Send WhatsApp Escalation"
+                            onClick={() => handleSendManualReminder(d)}
+                            className="text-[#8A4B00] hover:bg-[#FDEBD0] text-xs h-7 px-2 cursor-pointer"
                           >
                             <Send className="size-3 mr-1" />
-                            <span>Remind</span>
+                            Remind
                           </Button>
                         )}
                       </div>
                     </td>
                   </tr>
-                ))
-              )}
+                ))}
             </tbody>
           </table>
         </div>
 
-        {/* Bottom Helper Bar */}
+        {/* Footer */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pt-3 border-t border-[#EEF1EF] text-xs text-[#5B6B65]">
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="size-3.5 text-[#0F766E]" />
-            <span>
-              All brokerage calculations follow RERA norms &amp; Maharashtra Real Estate Regulatory Authority guidelines.
-            </span>
-          </div>
-          <div>GST HSN Code: 997222 (Real estate brokerage)</div>
+          <span>
+            Legacy deals created before tax snapshots show &quot;—&quot; for GST, TDS, and Net Payable. Confirm SAC, GST, and TDS rules with your CA.
+          </span>
+          <span className="font-semibold text-[#14211C] shrink-0">
+            {taxConfig?.isConfigured
+              ? `SAC Code: ${taxConfig.sacCode} · GST ${taxConfig.gstRatePct}%${taxConfig.tdsApplicable ? ` · TDS ${taxConfig.tdsRatePct}%` : ""}`
+              : "SAC / Tax Config: Not configured"}
+          </span>
         </div>
       </Card>
 
-      {/* Tax Invoice Modal */}
+      {/* Tax Invoice Breakdown Modal */}
       {invoiceModalDeal && (
-        <Dialog open={!!invoiceModalDeal} onOpenChange={(open) => !open && setInvoiceModalDeal(null)}>
-          <DialogContent className="sm:max-w-[620px] max-h-[90vh] overflow-y-auto">
+        <Dialog
+          open={Boolean(invoiceModalDeal)}
+          onOpenChange={(open) => !open && setInvoiceModalDeal(null)}
+        >
+          <DialogContent className="sm:max-w-[620px] max-h-[90vh] overflow-y-auto bg-white border border-[#CCD4CE] text-[#14211C]">
             <DialogHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <DialogTitle className="text-lg font-bold text-[#14211C] flex items-center gap-2">
-                    <Receipt className="size-5 text-[#0F766E]" />
-                    <span>TAX INVOICE · #INV-2026-{invoiceModalDeal.id.replace("deal-", "0")}</span>
-                  </DialogTitle>
-                  <DialogDescription className="text-xs text-[#5B6B65]">
-                    GST Compliant Brokerage Tax Invoice for {invoiceModalDeal.builder}
-                  </DialogDescription>
-                </div>
-              </div>
+              <DialogTitle className="text-lg font-bold flex items-center gap-2">
+                <Receipt className="size-5 text-[#0F766E]" />
+                <span>Brokerage Summary · {invoiceModalDeal.id.slice(0, 8)}</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#5B6B65]">
+                Server-computed brokerage breakdown for {invoiceModalDeal.builder || "Developer"}.
+              </DialogDescription>
             </DialogHeader>
 
-            <div className="py-4 space-y-4 text-xs">
-              {/* Invoice Top Header */}
-              <div className="grid grid-cols-2 gap-4 p-3 bg-[#F6F7F5] rounded-lg border border-[#E3E7E4]">
-                <div>
-                  <div className="font-bold text-[#0F766E]">Agency Commission Tax Invoice</div>
-                  <div className="text-[11px] text-[#5B6B65]">Deal Date: {invoiceModalDeal.date}</div>
-                  <div className="text-[11px] text-[#5B6B65]">Agent: {invoiceModalDeal.agentName}</div>
-                </div>
-                <div className="text-right">
-                  <div className="font-bold text-[#14211C]">Billed To:</div>
-                  <div className="font-semibold text-[#14211C]">{invoiceModalDeal.builder}</div>
-                  <div className="text-[11px] text-[#5B6B65]">Project: {invoiceModalDeal.propertyTitle}</div>
-                  <div className="text-[11px] text-[#5B6B65]">Invoice Date: {invoiceModalDeal.date}</div>
-                </div>
-              </div>
-
-              {/* Deal Specifics */}
+            <div className="py-3 space-y-4 text-xs">
               <div className="border border-[#EEF1EF] rounded-lg overflow-hidden">
                 <table className="w-full text-xs">
                   <thead className="bg-[#EEF1EF] text-[#14211C] font-semibold">
@@ -798,82 +1236,202 @@ export default function CommissionsPage() {
                     <tr>
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-[#14211C]">
-                          Property Brokerage &amp; Advisory
+                          {invoiceModalDeal.propertyTitle}
                         </div>
                         <div className="text-[11px] text-[#5B6B65]">
-                          Buyer: {invoiceModalDeal.leadName} · Unit Consideration: {invoiceModalDeal.dealValue}
+                          Buyer: {invoiceModalDeal.leadName} · Consideration:{" "}
+                          {formatInrExact(invoiceModalDeal.dealValueInr)}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-center text-[#5B6B65]">997222</td>
-                      <td className="py-2.5 px-3 text-center">{invoiceModalDeal.commissionRate}%</td>
-                      <td className="py-2.5 px-3 text-right font-bold text-[#14211C]">
-                        {invoiceModalDeal.commissionAmount}
+                      <td className="py-2.5 px-3 text-center font-mono">
+                        {taxConfig?.sacCode || "—"}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        {invoiceModalDeal.commissionRate}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold">
+                        {formatInrExact(invoiceModalDeal.commissionInr)}
                       </td>
                     </tr>
                     <tr className="bg-[#F9FAF9]">
-                      <td colSpan={3} className="py-2 px-3 text-right font-semibold text-[#5B6B65]">
-                        CGST @ 9%:
+                      <td colSpan={3} className="py-2 px-3 text-right text-[#5B6B65]">
+                        GST
+                        {invoiceModalDeal.gstRatePct !== null
+                          ? ` (${invoiceModalDeal.gstRatePct}%)`
+                          : ""}
+                        :
                       </td>
-                      <td className="py-2 px-3 text-right font-semibold text-[#14211C]">
-                        ₹{(parseFloat(invoiceModalDeal.commissionAmount.replace(/[^0-9.]/g, "")) * 0.09).toFixed(2)} L
+                      <td className="py-2 px-3 text-right font-semibold">
+                        {invoiceModalDeal.gstAmountInr !== null
+                          ? formatInrExact(invoiceModalDeal.gstAmountInr)
+                          : "—"}
                       </td>
                     </tr>
                     <tr className="bg-[#F9FAF9]">
-                      <td colSpan={3} className="py-2 px-3 text-right font-semibold text-[#5B6B65]">
-                        SGST @ 9%:
+                      <td colSpan={3} className="py-2 px-3 text-right text-[#5B6B65]">
+                        Less TDS
+                        {invoiceModalDeal.tdsRatePct !== null &&
+                        invoiceModalDeal.tdsRatePct > 0
+                          ? ` (${invoiceModalDeal.tdsRatePct}%)`
+                          : ""}
+                        :
                       </td>
-                      <td className="py-2 px-3 text-right font-semibold text-[#14211C]">
-                        ₹{(parseFloat(invoiceModalDeal.commissionAmount.replace(/[^0-9.]/g, "")) * 0.09).toFixed(2)} L
+                      <td className="py-2 px-3 text-right font-semibold">
+                        {invoiceModalDeal.tdsAmountInr !== null
+                          ? `- ${formatInrExact(invoiceModalDeal.tdsAmountInr)}`
+                          : "—"}
                       </td>
                     </tr>
                     <tr className="bg-[#E3F2EF] font-bold text-[#0F766E]">
                       <td colSpan={3} className="py-2.5 px-3 text-right text-sm">
-                        Total Payable:
+                        Net Payable:
                       </td>
                       <td className="py-2.5 px-3 text-right text-sm">
-                        ₹{(parseFloat(invoiceModalDeal.commissionAmount.replace(/[^0-9.]/g, "")) * 1.18).toFixed(2)} L
+                        {invoiceModalDeal.netPayableInr !== null
+                          ? formatInrExact(invoiceModalDeal.netPayableInr)
+                          : "—"}
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-
-              {/* Bank Details */}
-              <div className="p-3 bg-[#F6F7F5] rounded-lg border border-[#E3E7E4] text-[11px] text-[#5B6B65] space-y-1">
-                <div className="font-bold text-[#14211C]">Bank Remittance Details:</div>
-                <div>Configure your agency bank remittance details in Settings to appear on invoices.</div>
-              </div>
             </div>
 
-            <DialogFooter className="flex flex-row justify-between items-center sm:justify-between">
+            <DialogFooter>
               <Button
                 variant="outline"
                 onClick={() => setInvoiceModalDeal(null)}
-                className="text-xs h-8 text-[#14211C]"
+                className="text-xs h-8"
               >
                 Close
               </Button>
-              <div className="flex items-center gap-2">
-                <Button
-                  disabled
-                  title="Coming soon"
-                  className="bg-[#0F766E] text-white text-xs h-8 flex items-center gap-1.5 opacity-60"
-                >
-                  <Download className="size-3.5" />
-                  <span>PDF Coming soon</span>
-                </Button>
-                <Button
-                  onClick={() => handleSendReminder(invoiceModalDeal)}
-                  className="bg-[#14211C] hover:bg-black text-white text-xs h-8 flex items-center gap-1.5"
-                >
-                  <Send className="size-3.5" />
-                  <span>WhatsApp Invoice</span>
-                </Button>
-              </div>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Configure SAC / GST / TDS Modal (Admin Only) */}
+      <Dialog open={taxModalOpen} onOpenChange={setTaxModalOpen}>
+        <DialogContent className="sm:max-w-[460px] bg-white border border-[#CCD4CE] text-[#14211C]">
+          <form onSubmit={handleSaveTaxConfig} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold">
+                Configure Organisation SAC, GST &amp; TDS
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#5B6B65]">
+                Confirm the applicable 6-digit Service Accounting Code (SAC), GST rate %, and TDS deduction % with your Chartered Accountant.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3 text-xs">
+              <div className="grid gap-1">
+                <Label className="text-xs font-semibold">6-Digit SAC Code *</Label>
+                <Input
+                  value={cfgSacCode}
+                  onChange={(e) => setCfgSacCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="e.g. 997221 or 997222 (verify w/ CA)"
+                  className="font-mono"
+                  required
+                />
+              </div>
+
+              <div className="grid gap-1">
+                <Label className="text-xs font-semibold">GST Rate (%) *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="28"
+                  value={cfgGstRate}
+                  onChange={(e) => setCfgGstRate(e.target.value)}
+                  placeholder="e.g. 18"
+                  required
+                />
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 rounded-lg border border-[#E3E7E4] bg-[#F8FAF9] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={cfgTdsApplicable}
+                  onChange={(e) => {
+                    setCfgTdsApplicable(e.target.checked)
+                    if (!e.target.checked) setCfgTdsRate("0")
+                  }}
+                  className="accent-[#0F766E]"
+                />
+                <span>Builder deducts TDS on brokerage invoices</span>
+              </label>
+
+              {cfgTdsApplicable && (
+                <div className="grid gap-1">
+                  <Label className="text-xs font-semibold">TDS Rate (%) *</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max="20"
+                    value={cfgTdsRate}
+                    onChange={(e) => setCfgTdsRate(e.target.value)}
+                    placeholder="e.g. 5 or 2"
+                    required
+                  />
+                </div>
+              )}
+
+              {taxError && (
+                <div className="p-2 rounded bg-[#FEF2F2] border border-[#FECACA] text-[#B91C1C]">
+                  {taxError}
+                </div>
+              )}
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={isSavingTax}
+                onClick={() => setTaxModalOpen(false)}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSavingTax}
+                className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs font-semibold cursor-pointer"
+              >
+                {isSavingTax ? "Saving..." : "Save Tax Config"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmActionDialog
+        open={exportConfirmOpen}
+        onOpenChange={setExportConfirmOpen}
+        title="Export GST Commissions Ledger?"
+        description={`Admin export: downloads ${counts.all} deal record(s) with SAC, GST, TDS, Net Payable, and Agent Splits and logs an AuditLog entry.`}
+        confirmLabel="Export CSV"
+        busy={isExporting}
+        onConfirm={handleExportGstLedger}
+      />
+
+      <ConfirmActionDialog
+        open={Boolean(pendingStatusChange)}
+        onOpenChange={(open) => {
+          if (!open) setPendingStatusChange(null)
+        }}
+        title="Update Payout Status?"
+        description={
+          pendingStatusChange
+            ? `Change status of "${pendingStatusChange.deal.leadName}" (${pendingStatusChange.deal.commissionFormatted}) from "${pendingStatusChange.deal.status}" to "${pendingStatusChange.nextStatus}"?`
+            : ""
+        }
+        confirmLabel="Confirm Status"
+        busy={isUpdatingStatus}
+        onConfirm={handleConfirmStatusChange}
+      />
     </div>
   )
 }
