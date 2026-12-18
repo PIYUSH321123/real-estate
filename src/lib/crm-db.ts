@@ -257,15 +257,6 @@ export async function loadFullCrmBootstrap(
 
   const leads: Lead[] = dbLeads.map((l) => {
     const budgetPaiseNum = l.budgetPaise ? Number(l.budgetPaise) : parseBudgetToPaise(l.budgetDisplay || "");
-    const scoreMeta = calculateLeadScore({
-      status: (l.status as LeadStatus) || "New",
-      budgetDisplay: l.budgetDisplay || "",
-      budgetPaise: budgetPaiseNum,
-      bhk: l.bhk || "",
-      locality: l.locality || "",
-      source: (l.source as LeadSource) || "Website",
-    });
-
     const leadWithNested = l as typeof l & {
       activities?: Array<{
         id: string;
@@ -305,6 +296,24 @@ export async function loadFullCrmBootstrap(
         createdAt: Date;
       }>;
     };
+
+    const scoreMeta = calculateLeadScore({
+      status: (l.status as LeadStatus) || "New",
+      budgetDisplay: l.budgetDisplay || "",
+      budgetPaise: budgetPaiseNum,
+      bhk: l.bhk || "",
+      locality: l.locality || "",
+      source: (l.source as LeadSource) || "Website",
+      notes: l.notes || undefined,
+      activities: (leadWithNested.activities || []).map((a) => ({
+        id: a.id,
+        leadId: a.leadId,
+        type: "note",
+        title: a.title,
+        description: a.description,
+        createdAt: a.createdAt.toISOString(),
+      })),
+    });
 
     const leadActs = (leadWithNested.activities || []).map((a) => ({
       id: a.id,
@@ -371,8 +380,8 @@ export async function loadFullCrmBootstrap(
       assignedAgentId: l.assignedTherapistId || undefined,
       status: (l.status as LeadStatus) || "New",
       lostReason: l.lostReason || undefined,
-      score: l.score || scoreMeta.score,
-      heat: (l.score || scoreMeta.score) >= 75 ? "Hot" : (l.score || scoreMeta.score) >= 45 ? "Warm" : "Cold",
+      score: scoreMeta.score,
+      heat: scoreMeta.heat,
       scoreReason: scoreMeta.reason,
       notes: l.notes || undefined,
       activities: leadActs,

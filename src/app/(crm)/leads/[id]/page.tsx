@@ -72,6 +72,7 @@ import {
 import { getIstDate } from "@/lib/services/compliance-gate";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
 import { formatLeadBudget } from "@/lib/utils/money-format";
+import { calculateLeadScore } from "@/lib/services/lead-score-service";
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -518,21 +519,29 @@ export default function LeadDetailPage() {
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
                 <span className="text-[11px] text-[#5B6B65] block">Buying Timeline</span>
                 <span className="font-semibold text-[#14211C] mt-0.5 block capitalize">
-                  {lead.timeline ? lead.timeline.replace("_", " ") : "Immediate (< 30 days)"}
+                  {lead.timeline ? lead.timeline.replace("_", " ") : "Not specified"}
                 </span>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
                 <span className="text-[11px] text-[#5B6B65] block">Purchase Intent</span>
                 <span className="font-semibold text-[#14211C] mt-0.5 block capitalize">
-                  {lead.purpose === "investment" ? "Investment / Rental Yield" : "Self-Use Family Home"}
+                  {lead.purpose === "investment"
+                    ? "Investment / Rental Yield"
+                    : lead.purpose === "end_use"
+                    ? "Self-Use Family Home"
+                    : "Not specified"}
                 </span>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
                 <span className="text-[11px] text-[#5B6B65] block">Home Loan Financing</span>
                 <span className="font-semibold text-[#14211C] mt-0.5 block">
-                  {lead.loanNeeded !== false ? "Required (HDFC Bank Pre-approved)" : "Self-Funded"}
+                  {lead.loanNeeded === false
+                    ? "Self-Funded"
+                    : lead.loanNeeded === true
+                    ? "Home Loan Required"
+                    : "Not specified"}
                 </span>
               </div>
             </div>
@@ -541,15 +550,17 @@ export default function LeadDetailPage() {
             <div className="flex items-center gap-1.5 flex-wrap pt-1">
               <Tag className="size-3.5 text-[#8A9993]" />
               <span className="text-[11px] font-semibold text-[#5B6B65]">Tags:</span>
-              {(lead.tags && lead.tags.length > 0 ? lead.tags : ["Wakad IT Corridor", "High Intent"]).map(
-                (tag) => (
+              {lead.tags && lead.tags.length > 0 ? (
+                lead.tags.map((tag) => (
                   <span
                     key={tag}
                     className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#E3F2EF] text-[#0B4F49]"
                   >
                     {tag}
                   </span>
-                )
+                ))
+              ) : (
+                <span className="text-[11px] text-[#8A9993]">No tags added</span>
               )}
             </div>
 
@@ -874,27 +885,70 @@ export default function LeadDetailPage() {
 
           {/* 5. AI Scoring & Next Best Action */}
           <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
-              <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
-                <Sparkles className="size-4 text-[#0F766E]" />
-                AI Lead Qualification &amp; Scoring (LM-4)
-              </h2>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#FBE0DC] text-[#8F2A1D]">
-                <Flame className="size-3.5 fill-current" />
-                {lead.heat}
-              </span>
-            </div>
+            {(() => {
+              const liveScore = calculateLeadScore({
+                ...lead,
+                activities: lead.activities?.length ? lead.activities : activities.map((a) => ({
+                  id: a.id,
+                  leadId: a.leadId,
+                  type: "note",
+                  title: a.summary,
+                  description: a.feedback || a.summary,
+                  createdAt: a.createdAt,
+                })),
+              });
+              return (
+                <>
+                  <div className="flex items-center justify-between border-b border-[#EEF1EF] pb-3">
+                    <h2 className="font-bold text-sm text-[#14211C] flex items-center gap-2">
+                      <Sparkles className="size-4 text-[#0F766E]" />
+                      AI Lead Qualification &amp; Scoring (LM-4)
+                    </h2>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                        liveScore.heat === "Hot"
+                          ? "bg-[#FBE0DC] text-[#8F2A1D]"
+                          : liveScore.heat === "Warm"
+                          ? "bg-[#FEF3C7] text-[#8A4B00]"
+                          : "bg-[#F1F5F9] text-[#64748B]"
+                      }`}
+                    >
+                      <Flame className="size-3.5 fill-current" />
+                      {liveScore.heat}
+                    </span>
+                  </div>
 
-            <div className="flex items-center gap-4">
-              <div className="text-3xl sm:text-4xl font-black text-[#14211C]">
-                {lead.score}
-                <span className="text-xs font-normal text-[#8A9993]">/100</span>
-              </div>
-              <p className="text-xs text-[#5B6B65] leading-relaxed">
-                {lead.scoreReason ||
-                  `Score ${lead.score}/100 calculated from budget, source, and engagement history.`}
-              </p>
-            </div>
+                  <div className="flex items-center gap-4">
+                    <div className="text-3xl sm:text-4xl font-black text-[#14211C]">
+                      {liveScore.score}
+                      <span className="text-xs font-normal text-[#8A9993]">/100</span>
+                    </div>
+                    <p className="text-xs text-[#5B6B65] leading-relaxed">
+                      {liveScore.reason}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {liveScore.breakdown.map((item) => (
+                      <div
+                        key={item.label}
+                        className="p-2.5 rounded-xl bg-[#F8F9F8] border border-[#EEF1EF] text-[11px]"
+                      >
+                        <div className="flex items-center justify-between font-semibold text-[#14211C]">
+                          <span>{item.label}</span>
+                          <span className="font-mono text-[#0F766E]">
+                            +{item.points}/{item.maxPoints}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-[#5B6B65] mt-0.5 truncate" title={item.detail}>
+                          {item.detail}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="p-3.5 bg-[#F1F8F6] rounded-xl border border-[#CCD4CE] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>

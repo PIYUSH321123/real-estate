@@ -7,6 +7,8 @@ import { maskPhone } from "@/lib/mask";
 import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
 import { toJsonSafe } from "@/lib/serialize";
 import { evaluateLeadComplianceSnapshot } from "@/lib/services/compliance-server";
+import { calculateLeadScore } from "@/lib/services/lead-score-service";
+import { LeadSource, LeadStatus } from "@/types/real-estate";
 
 export async function GET(
   _req: NextRequest,
@@ -74,6 +76,23 @@ export async function GET(
         ? toJsonSafe(leadRow.budgetPaise)
         : parseBudgetToPaise(leadRow.budgetDisplay || "");
     const budgetPaiseNum = Number(budgetPaiseVal) || 0;
+    const scoreMeta = calculateLeadScore({
+      status: leadRow.status as LeadStatus,
+      budgetDisplay: leadRow.budgetDisplay || "",
+      budgetPaise: budgetPaiseNum,
+      bhk: leadRow.bhk || "",
+      locality: leadRow.locality || "",
+      source: leadRow.source as LeadSource,
+      notes: leadRow.notes || undefined,
+      activities: leadRow.activities.map((a) => ({
+        id: a.id,
+        leadId: a.leadId,
+        type: a.type as "note",
+        title: a.title,
+        description: a.description,
+        createdAt: a.createdAt.toISOString(),
+      })),
+    });
     const complianceSummary = await evaluateLeadComplianceSnapshot({
       companyId: session.companyId,
       phoneE164: rawPhone || "",
@@ -99,7 +118,9 @@ export async function GET(
       assignedAgentId: leadRow.assignedTherapistId || undefined,
       status: leadRow.status,
       lostReason: leadRow.lostReason || undefined,
-      score: leadRow.score,
+      score: scoreMeta.score,
+      heat: scoreMeta.heat,
+      scoreReason: scoreMeta.reason,
       notes: leadRow.notes || undefined,
       createdAt: leadRow.createdAt.toISOString(),
       updatedAt: leadRow.updatedAt.toISOString(),
