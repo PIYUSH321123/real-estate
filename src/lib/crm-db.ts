@@ -41,6 +41,8 @@ import {
 } from "@/types/compliance";
 import { calculateLeadScore } from "@/lib/services/lead-score-service";
 import { normalizePhone, toE164 } from "@/lib/utils/phone-normalize";
+import { formatInrCompact, parseBudgetToPaise } from "@/lib/utils/money-format";
+export { parseBudgetToPaise };
 import { ComplianceGateService } from "@/lib/services/compliance-gate";
 import { isExternalNdncWired } from "@/lib/services/dnd-provider";
 import { resolveConsentStatus, resolveDndStatus } from "@/lib/services/consent-status";
@@ -107,22 +109,8 @@ export async function getCrmSessionContext(): Promise<CrmSessionContext | null> 
   };
 }
 
-export function formatRupeeShort(paiseOrRupees: bigint | number, isPaise = true): string {
-  const rupees = isPaise ? Number(paiseOrRupees) / 100 : Number(paiseOrRupees);
-  if (!Number.isFinite(rupees) || rupees <= 0) return "₹0";
-  if (rupees >= 10000000) return `₹${(rupees / 10000000).toFixed(2)} Cr`;
-  if (rupees >= 100000) return `₹${Math.round(rupees / 100000)} L`;
-  return `₹${Math.round(rupees).toLocaleString("en-IN")}`;
-}
-
-export function parseBudgetToPaise(display?: string): number {
-  if (!display) return 0;
-  const lower = display.toLowerCase();
-  const num = parseFloat(display.replace(/[^0-9.]/g, "") || "0");
-  if (!Number.isFinite(num) || num <= 0) return 0;
-  if (lower.includes("cr")) return Math.round(num * 10000000 * 100);
-  if (lower.includes("l")) return Math.round(num * 100000 * 100);
-  return Math.round(num * 100);
+export function formatRupeeShort(paiseOrRupees: bigint | number | null | undefined, isPaise = true): string {
+  return formatInrCompact(paiseOrRupees, { isPaise });
 }
 
 export async function loadFullCrmBootstrap(

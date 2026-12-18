@@ -68,6 +68,7 @@ import { LeadSidePanel } from "@/components/dashboard/lead-side-panel";
 import { LostReasonModal } from "@/components/dashboard/chatter/lost-reason-modal";
 import { toE164, normalizePhone } from "@/lib/utils/phone-normalize";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
+import { formatLeadBudget } from "@/lib/utils/money-format";
 import { canExportLeads } from "@/lib/auth/rbac";
 import { toast } from "sonner";
 
@@ -828,7 +829,12 @@ export default function LeadsPipelinePage() {
                             {lead.bhk} · {lead.locality}
                           </div>
                           <div className="text-[11px] font-bold text-[#0F766E]">
-                            {lead.budgetDisplay}
+                            {formatLeadBudget({
+                              budgetPaise: lead.budgetPaise,
+                              budgetDisplay: lead.budgetDisplay,
+                              budgetMax: lead.budgetMax,
+                              budgetMin: lead.budgetMin,
+                            })}
                           </div>
                         </td>
 

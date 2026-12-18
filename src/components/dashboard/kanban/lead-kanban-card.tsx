@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Lead, LeadStage, ALL_LEAD_STAGES } from "@/types/real-estate";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
+import { formatLeadBudget } from "@/lib/utils/money-format";
 import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -92,7 +93,14 @@ export function LeadKanbanCard({
         <span>
           {lead.bhk} · {lead.locality}
         </span>
-        <span className="font-bold text-[#0F766E] shrink-0">{lead.budgetDisplay}</span>
+        <span className="font-bold text-[#0F766E] shrink-0">
+          {formatLeadBudget({
+            budgetPaise: lead.budgetPaise,
+            budgetDisplay: lead.budgetDisplay,
+            budgetMax: lead.budgetMax,
+            budgetMin: lead.budgetMin,
+          })}
+        </span>
       </div>
 
       {/* Tags / Subtext */}

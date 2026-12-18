@@ -71,6 +71,7 @@ import {
 } from "@/lib/services/consent-status";
 import { getIstDate } from "@/lib/services/compliance-gate";
 import { normalizeLeadStage } from "@/lib/services/lead-stage-rules";
+import { formatLeadBudget } from "@/lib/utils/money-format";
 
 export default function LeadDetailPage() {
   const params = useParams();
@@ -347,9 +348,12 @@ export default function LeadDetailPage() {
   }
 
   const phoneE164 = toE164(lead.mobile);
-  const budgetPaiseFormatted =
-    lead.budgetPaise ||
-    (lead.budgetDisplay.includes("Cr") ? 1200000000 : 90000000);
+  const formattedBudget = formatLeadBudget({
+    budgetPaise: lead.budgetPaise,
+    budgetDisplay: lead.budgetDisplay,
+    budgetMax: lead.budgetMax,
+    budgetMin: lead.budgetMin,
+  });
 
   return (
     <div className="flex-1 p-4 sm:p-6 md:p-8 bg-[#F6F7F5] min-h-screen text-[#14211C] flex flex-col gap-5">
@@ -500,10 +504,7 @@ export default function LeadDetailPage() {
               <div className="p-2.5 rounded-xl bg-[#F6F7F5] border border-[#EEF1EF]">
                 <span className="text-[11px] text-[#5B6B65] block">Budget Target</span>
                 <span className="font-bold text-[#0F766E] text-sm mt-0.5 block">
-                  {lead.budgetDisplay}
-                </span>
-                <span className="text-[10px] text-muted-foreground font-mono block">
-                  ({budgetPaiseFormatted.toLocaleString("en-IN")} paise)
+                  {formattedBudget}
                 </span>
               </div>
 

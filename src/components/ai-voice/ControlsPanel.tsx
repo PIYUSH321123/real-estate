@@ -1,7 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Bot, BrainCircuit, Check, Save } from "lucide-react";
+import {
+  AlertTriangle,
+  Bot,
+  BrainCircuit,
+  Check,
+  Loader2,
+  RotateCcw,
+  Save,
+  Square,
+  Volume2,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -13,12 +23,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { GREETING_MAX_LENGTH, OBJECTION_MAX_LENGTH } from "@/lib/ai-voice/defaults";
 
 export interface VoicePersona {
   id: string;
   name: string;
   gender: "Female" | "Male";
   languages: string;
+  defaultLanguage: string;
+  supportedLanguages: string[];
   accent: string;
   recommendedFor: string;
   sampleAudioText: string;
@@ -50,7 +63,18 @@ interface ControlsPanelProps {
   onChangeQualifyFinancing: (val: boolean) => void;
   qualifySiteVisit: boolean;
   onChangeQualifySiteVisit: (val: boolean) => void;
+  languageMismatchWarning?: string | null;
+  unknownMergeTags?: string[];
+  hasUnsavedChanges?: boolean;
+  loadingSettings?: boolean;
+  savingSettings?: boolean;
+  playingSamplePersonaId?: string | null;
+  loadingSamplePersonaId?: string | null;
+  onPlaySample?: (persona: VoicePersona) => void;
+  ttsSupportsPace?: boolean;
+  ttsPaceDisabledReason?: string;
   onSaveRules: () => void;
+  onResetRules: () => void;
 }
 
 export function ControlsPanel({
@@ -79,11 +103,22 @@ export function ControlsPanel({
   onChangeQualifyFinancing,
   qualifySiteVisit,
   onChangeQualifySiteVisit,
+  languageMismatchWarning = null,
+  unknownMergeTags = [],
+  hasUnsavedChanges = false,
+  loadingSettings = false,
+  savingSettings = false,
+  playingSamplePersonaId = null,
+  loadingSamplePersonaId = null,
+  onPlaySample,
+  ttsSupportsPace = false,
+  ttsPaceDisabledReason = "Speaking pace is not supported by the active TTS provider.",
   onSaveRules,
+  onResetRules,
 }: ControlsPanelProps) {
   const extractionChecklist = [
     { label: "BHK Configuration", state: qualifyBhk, set: onChangeQualifyBhk },
-    { label: "Budget Range (₹/Paise)", state: qualifyBudget, set: onChangeQualifyBudget },
+    { label: "Budget Range (₹)", state: qualifyBudget, set: onChangeQualifyBudget },
     { label: "End-Use vs Investment", state: qualifyPurpose, set: onChangeQualifyPurpose },
     { label: "Possession Timeline", state: qualifyTimeline, set: onChangeQualifyTimeline },
     { label: "Bank Loan Financing", state: qualifyFinancing, set: onChangeQualifyFinancing },
@@ -137,6 +172,39 @@ export function ControlsPanel({
               <p className="text-[11px] text-[#5B6B65] mt-2 line-clamp-1 italic">
                 &ldquo;{persona.sampleAudioText}&rdquo;
               </p>
+              {onPlaySample && (
+                <div className="mt-2.5 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={
+                      loadingSamplePersonaId !== null && loadingSamplePersonaId !== persona.id
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPlaySample(persona);
+                    }}
+                    title="Play short sample greeting (cached after first play)"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-lg border border-[#CCD4CE] bg-white text-[#0F766E] hover:bg-[#E3F2EF] transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {loadingSamplePersonaId === persona.id ? (
+                      <>
+                        <Loader2 className="size-3 animate-spin" />
+                        <span>Loading...</span>
+                      </>
+                    ) : playingSamplePersonaId === persona.id ? (
+                      <>
+                        <Square className="size-3" />
+                        <span>Playing</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="size-3" />
+                        <span>Play sample</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -163,10 +231,14 @@ export function ControlsPanel({
             </Select>
           </div>
 
-          <div>
+          <div title={ttsSupportsPace ? "Adjust speech playback pace" : ttsPaceDisabledReason}>
             <Label className="text-xs font-bold text-[#14211C]">Speaking Pace</Label>
-            <Select value={speakingRate} onValueChange={onChangeSpeakingRate}>
-              <SelectTrigger className="h-9 text-xs bg-[#F6F7F5] mt-1">
+            <Select
+              value={speakingRate}
+              onValueChange={onChangeSpeakingRate}
+              disabled={!ttsSupportsPace}
+            >
+              <SelectTrigger className="h-9 text-xs bg-[#F6F7F5] mt-1 disabled:opacity-60 disabled:cursor-not-allowed">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-white">
@@ -175,6 +247,11 @@ export function ControlsPanel({
                 <SelectItem value="1.1">1.1x (Energetic)</SelectItem>
               </SelectContent>
             </Select>
+            {!ttsSupportsPace && (
+              <p className="text-[10px] text-[#5B6B65] mt-1">
+                {ttsPaceDisabledReason}
+              </p>
+            )}
           </div>
 
           <div>
@@ -184,36 +261,60 @@ export function ControlsPanel({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent className="bg-white">
-                <SelectItem value="ultra-low">Ultra-low (450ms)</SelectItem>
-                <SelectItem value="standard">Standard (750ms)</SelectItem>
+                <SelectItem value="fast">Fast</SelectItem>
+                <SelectItem value="balanced">Balanced</SelectItem>
+                <SelectItem value="natural">Natural</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </div>
+
+        {languageMismatchWarning && (
+          <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+            <span>{languageMismatchWarning}</span>
+          </div>
+        )}
       </Card>
 
       {/* Script & Qualification Rules Card */}
       <Card className="p-5 bg-white border border-[#E3E7E4] rounded-2xl shadow-2xs">
-        <h3 className="font-bold text-base text-[#14211C] flex items-center gap-2 mb-1">
-          <BrainCircuit className="size-4 text-[#0F766E]" />
-          <span>Prompt Script &amp; Qualification Parameters</span>
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h3 className="font-bold text-base text-[#14211C] flex items-center gap-2">
+            <BrainCircuit className="size-4 text-[#0F766E]" />
+            <span>Prompt Script &amp; Qualification Parameters</span>
+          </h3>
+          {hasUnsavedChanges && (
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              Unsaved changes
+            </span>
+          )}
+        </div>
         <p className="text-xs text-[#5B6B65] mb-4">
-          Configure the opening turn and the mandatory customer requirements extracted during conversation.
+          {loadingSettings
+            ? "Loading organization script settings..."
+            : "Configure the opening turn and the mandatory customer requirements extracted during conversation."}
         </p>
 
         {/* Greeting Script */}
         <div className="space-y-1.5 mb-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <Label className="text-xs font-bold text-[#14211C]">Opening Turn Greeting</Label>
-            <span className="text-[10px] text-[#5B6B65]">
-              Merge tags: <code className="bg-[#EEF1EF] px-1 rounded">&#123;lead_name&#125;</code>,{" "}
-              <code className="bg-[#EEF1EF] px-1 rounded">&#123;property_name&#125;</code>
-            </span>
+            <div className="flex items-center gap-2 text-[10px] text-[#5B6B65]">
+              <span>
+                Merge tags: <code className="bg-[#EEF1EF] px-1 rounded">&#123;lead_name&#125;</code>,{" "}
+                <code className="bg-[#EEF1EF] px-1 rounded">&#123;property_name&#125;</code>
+              </span>
+              <span className="font-mono">
+                {greetingScript.length}/{GREETING_MAX_LENGTH}
+              </span>
+            </div>
           </div>
           <Textarea
             value={greetingScript}
             onChange={(e) => onChangeGreetingScript(e.target.value)}
+            maxLength={GREETING_MAX_LENGTH}
+            disabled={loadingSettings}
             rows={3}
             className="text-xs bg-[#F6F7F5] border-[#E3E7E4] resize-none"
           />
@@ -248,24 +349,59 @@ export function ControlsPanel({
 
         {/* Objection Handling */}
         <div className="space-y-1.5">
-          <Label className="text-xs font-bold text-[#14211C]">
-            Dynamic Objection Guidance &amp; Fallback Prompts
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-bold text-[#14211C]">
+              Dynamic Objection Guidance &amp; Fallback Prompts
+            </Label>
+            <span className="text-[10px] font-mono text-[#5B6B65]">
+              {objectionNotes.length}/{OBJECTION_MAX_LENGTH}
+            </span>
+          </div>
           <Textarea
             value={objectionNotes}
             onChange={(e) => onChangeObjectionNotes(e.target.value)}
+            maxLength={OBJECTION_MAX_LENGTH}
+            disabled={loadingSettings}
             rows={3}
             className="text-xs bg-[#F6F7F5] border-[#E3E7E4] resize-none font-mono text-[11px]"
           />
         </div>
 
-        <div className="pt-4 mt-4 border-t border-[#EEF1EF] flex justify-end">
+        {unknownMergeTags.length > 0 && (
+          <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-center gap-2">
+            <AlertTriangle className="size-3.5 shrink-0 text-amber-600" />
+            <span>
+              Unknown merge tag(s): <strong>{unknownMergeTags.join(", ")}</strong>. Allowed tags:{" "}
+              <code>&#123;lead_name&#125;</code>, <code>&#123;property_name&#125;</code>.
+            </span>
+          </div>
+        )}
+
+        <div className="pt-4 mt-4 border-t border-[#EEF1EF] flex flex-wrap items-center justify-end gap-2">
           <Button
+            type="button"
+            variant="outline"
+            onClick={onResetRules}
+            disabled={loadingSettings || savingSettings}
+            className="border-[#CCD4CE] bg-white text-[#14211C] text-xs font-bold rounded-xl h-9 px-3"
+          >
+            <RotateCcw className="size-3.5 mr-1.5" />
+            Reset to default
+          </Button>
+          <Button
+            type="button"
             onClick={onSaveRules}
+            disabled={
+              loadingSettings ||
+              savingSettings ||
+              !hasUnsavedChanges ||
+              unknownMergeTags.length > 0 ||
+              !greetingScript.trim()
+            }
             className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs font-bold rounded-xl h-9 px-4"
           >
             <Save className="size-3.5 mr-1.5" />
-            Save Voice Agent Rules
+            {savingSettings ? "Saving..." : "Save changes"}
           </Button>
         </div>
       </Card>
