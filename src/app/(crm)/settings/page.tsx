@@ -573,6 +573,22 @@ export default function SettingsPage() {
 
               <div>
                 <Label className="text-xs font-semibold text-[#14211C] mb-1 block">
+                  Workspace Outbound Caller ID (+91 DID / TRAI 1600 Series, Optional)
+                </Label>
+                <Input
+                  value={draftProfile.outboundCallerId || ""}
+                  onChange={(e) => updateField("outboundCallerId", e.target.value)}
+                  disabled={!isAdmin || isSaving}
+                  placeholder="+911600XXXXXX or +9120XXXXXXXX (defaults to TWILIO_PHONE_NUMBER)"
+                  className="h-9 text-xs bg-white border-[#CCD4CE] text-[#14211C] font-mono"
+                />
+                {fieldErrors.outboundCallerId && (
+                  <p className="text-[11px] text-[#B91C1C] mt-1">{fieldErrors.outboundCallerId}</p>
+                )}
+              </div>
+
+              <div>
+                <Label className="text-xs font-semibold text-[#14211C] mb-1 block">
                   Official Contact Email
                 </Label>
                 <Input

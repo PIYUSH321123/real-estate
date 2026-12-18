@@ -2,6 +2,11 @@ import twilio from "twilio";
 import db from "@/lib/db";
 import { toE164 } from "@/lib/utils/phone-normalize";
 import { evaluateServerCompliance } from "@/lib/services/compliance-server";
+import {
+  isWhatsAppCloudConfigured,
+  sendWhatsAppCloudMessage,
+} from "@/lib/services/whatsapp-cloud";
+import { INDIA_CALLER_ID_REGEX, normalizeIndiaPhone } from "@/lib/validation/agency-profile";
 
 export class TwilioConfigError extends Error {
   missingOrInvalidVars: string[];
@@ -49,6 +54,36 @@ export function normalizeAndValidateLeadPhone(rawPhone?: string | null): string 
   return isAllowedTelephonyPhone(e164) ? e164 : null;
 }
 
+/**
+ * Pure helper picking workspace-configured Indian caller ID over global env default.
+ */
+export function pickWorkspaceCallerId(
+  rawProfile: unknown,
+  envFallback?: string
+): string | undefined {
+  if (rawProfile && typeof rawProfile === "object" && !Array.isArray(rawProfile)) {
+    const candidateRaw = (rawProfile as Record<string, unknown>).outboundCallerId;
+    if (typeof candidateRaw === "string" && candidateRaw.trim()) {
+      const normalized = normalizeIndiaPhone(candidateRaw);
+      if (INDIA_CALLER_ID_REGEX.test(normalized)) {
+        return normalized;
+      }
+    }
+  }
+  return envFallback?.trim() || undefined;
+}
+
+export async function resolveWorkspaceCallerId(
+  companyId: string,
+  envFallback?: string
+): Promise<string | undefined> {
+  const accessConfig = await db.companyAccessConfig.findUnique({
+    where: { companyId },
+    select: { agencyProfile: true },
+  });
+  return pickWorkspaceCallerId(accessConfig?.agencyProfile, envFallback);
+}
+
 export const WHATSAPP_APPROVED_TEMPLATES = {
   brochure_dispatch: (p: { leadName: string; projectName: string }) =>
     `Hello ${p.leadName}, thank you for your interest in ${p.projectName}. Here are the floor plan and brochure details you requested.`,
@@ -60,6 +95,10 @@ export const WHATSAPP_APPROVED_TEMPLATES = {
     `Hello ${p.leadName}, following up on your ${p.projectName} property enquiry. Please reply with a convenient time to connect.`,
   callback_confirmation: (p: { leadName: string; projectName: string }) =>
     `Hello ${p.leadName}, we received your callback request regarding ${p.projectName} and an advisor will reach out shortly.`,
+  loan_emi_quote: (p: { leadName: string; projectName: string; slot?: string }) =>
+    `Hello ${p.leadName}, here is your indicative home loan EMI quote${p.projectName ? ` for ${p.projectName}` : ""}.${p.slot ? ` ${p.slot}` : ""} Indicative figures only; final sanction depends on the bank.`,
+  document_upload_request: (p: { leadName: string; projectName: string; slot?: string }) =>
+    `Hello ${p.leadName}, please upload your ${p.projectName} securely using this expiring single-use link${p.slot ? `: ${p.slot}` : "."}`,
 } as const;
 
 export type ApprovedWhatsAppTemplateId = keyof typeof WHATSAPP_APPROVED_TEMPLATES;
@@ -239,8 +278,9 @@ export class TelephonyService {
 
     const core = getTwilioCoreConfig();
     const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "").trim().replace(/\/$/, "");
+    const effectiveCallerId = await resolveWorkspaceCallerId(params.companyId, core.phoneNumber);
 
-    if (!core.configured || !core.accountSid || !core.authToken || !core.phoneNumber) {
+    if (!core.configured || !core.accountSid || !core.authToken || !effectiveCallerId) {
       if (process.env.NODE_ENV === "production") {
         await db.callLog.create({
           data: {
@@ -314,7 +354,7 @@ export class TelephonyService {
       const client = twilio(core.accountSid, core.authToken);
       const call = await client.calls.create({
         to: formattedAgentPhone,
-        from: core.phoneNumber,
+        from: effectiveCallerId,
         url: `${baseUrl}/api/telephony/voice-webhook?targetPhone=${encodeURIComponent(
           params.leadPhoneE164
         )}`,
@@ -333,7 +373,7 @@ export class TelephonyService {
           direction: "Outbound",
           status: call.status || "queued",
           autoAction: "Outbound Click-to-Call",
-          summary: `Call initiated via ${core.phoneNumber}`,
+          summary: `Call initiated via ${effectiveCallerId}`,
           agentName: params.agentName,
         },
       });
@@ -385,6 +425,57 @@ export class TelephonyService {
    */
   static async sendWhatsAppTemplate(params: SendWhatsAppTemplateParams) {
     const core = getTwilioCoreConfig();
+    const preferredProvider = (process.env.WHATSAPP_PROVIDER || "twilio").trim().toLowerCase();
+    const useMetaCloud =
+      preferredProvider === "meta_cloud" ||
+      (!core.configured && isWhatsAppCloudConfigured());
+
+    if (useMetaCloud) {
+      const cloudRes = await sendWhatsAppCloudMessage({
+        toPhoneE164: params.leadPhoneE164,
+        bodyText: params.renderedMessage,
+      });
+
+      await db.whatsAppMessage.create({
+        data: {
+          companyId: params.companyId,
+          leadId: params.leadId,
+          contactName: params.leadName,
+          phone: params.leadPhoneE164,
+          sender: "agent",
+          content: params.renderedMessage,
+          messageType: `template:${params.templateId}`,
+          status: cloudRes.ok ? "sent_meta_cloud" : "failed",
+        },
+      });
+
+      if (!cloudRes.ok) {
+        return {
+          success: false,
+          statusCode: cloudRes.statusCode as 400 | 502 | 503,
+          error: cloudRes.error || "Meta WhatsApp Cloud API dispatch failed.",
+        };
+      }
+
+      await db.crmActivity.create({
+        data: {
+          leadId: params.leadId,
+          type: "whatsapp",
+          summary: `WhatsApp Template Sent via Meta Cloud (${params.templateId})`,
+          dueDate: new Date(),
+          status: "done",
+          assignedToName: params.agentName,
+          feedback: params.renderedMessage,
+        },
+      });
+
+      return {
+        success: true,
+        provider: "meta_cloud" as const,
+        messageSid: cloudRes.messageId,
+        status: "sent",
+      };
+    }
 
     if (!core.configured || !core.accountSid || !core.authToken || !core.whatsappNumber) {
       if (process.env.NODE_ENV === "production") {

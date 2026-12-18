@@ -69,6 +69,7 @@ const PUBLIC_API_EXACT_PATHS = new Set([
   "/api/public/consent",
   "/api/documents/upload",
   "/api/cron/backup",
+  "/api/webhooks/portals",
 ]);
 
 function isPublicApiRequest(pathname: string, method: string): boolean {
