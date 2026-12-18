@@ -1,0 +1,21 @@
+# Optional ClamAV sidecar container for synchronous upload malware scanning.
+# Start with: docker compose -f docker-compose.clamav.yml up -d
+# Then set CLAMAV_HOST=127.0.0.1 and CLAMAV_PORT=3310 in .env / hosting env.
+services:
+  clamav:
+    image: clamav/clamav:stable
+    container_name: realestate-crm-clamav
+    restart: unless-stopped
+    ports:
+      - "3310:3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+volumes:
+  clamav-db:
