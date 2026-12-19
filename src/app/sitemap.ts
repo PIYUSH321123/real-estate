@@ -1,9 +1,8 @@
 import type { MetadataRoute } from "next";
-import { SITE_CONFIG } from "@/config/site-config";
+import { getPublicBaseUrl } from "@/config/site-config";
 
 function getSiteUrl(): string {
-  const raw = (SITE_CONFIG.appUrl || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").trim();
-  return raw.replace(/\/+$/, "");
+  return getPublicBaseUrl() || "https://example.com";
 }
 
 export default function sitemap(): MetadataRoute.Sitemap {

@@ -6,8 +6,8 @@ import {
   filterPropertiesByRole,
   hasPermission,
   maskPhoneNumber,
-  shouldMaskPhone,
 } from "@/lib/auth/rbac";
+import { canViewFullPhoneForCompany } from "@/lib/auth/phone-mask-policy";
 import { normalizePhone } from "@/lib/utils/phone-normalize";
 import { UserRole } from "@/types/real-estate";
 
@@ -27,9 +27,13 @@ export async function GET(req: NextRequest) {
       limit,
       includeActivityDetails: false,
     });
-    const canViewFullPhone = hasPermission(role, "phone:view_full");
-    const isOwnLead = (agentName?: string) =>
-      (agentName || "").trim().toLowerCase() === ctx.userName.trim().toLowerCase();
+    const canViewFullPhone = await canViewFullPhoneForCompany(ctx.companyId, role);
+    const isOwnLead = (agentName?: string | null) =>
+      Boolean(
+        agentName &&
+          ctx.userName &&
+          agentName.trim().toLowerCase() === ctx.userName.trim().toLowerCase()
+      );
 
     const canViewLeads =
       hasPermission(role, "leads:view_all") ||
@@ -43,13 +47,10 @@ export async function GET(req: NextRequest) {
     const visibleLeadIds = new Set(rawScopedLeads.map((l) => l.id));
     const visibleLeadPhones = new Set(rawScopedLeads.map((l) => normalizePhone(l.mobile)));
 
-    const scopedLeads = rawScopedLeads.map((lead) => {
-      const mask = shouldMaskPhone(role, isOwnLead(lead.assignedAgent));
-      return {
-        ...lead,
-        mobile: mask ? maskPhoneNumber(lead.mobile) : lead.mobile,
-      };
-    });
+    const scopedLeads = rawScopedLeads.map((lead) => ({
+      ...lead,
+      mobile: !canViewFullPhone ? maskPhoneNumber(lead.mobile) : lead.mobile,
+    }));
 
     const scopedContacts = canViewLeads
       ? data.contacts

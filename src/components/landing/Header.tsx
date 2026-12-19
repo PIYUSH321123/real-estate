@@ -17,7 +17,7 @@ export function Header() {
   return (
     <header className={`gh-top ${scrolled ? "scrolled" : ""}`} role="banner">
       <div className="gh-wrap">
-        <Link className="gh-logo" href="#top" aria-label="Gharsetu Realty Home">
+        <Link className="gh-logo" href="#top" aria-label={`${SITE_CONFIG.brandName} Home`}>
           <span className="gh-logo-mark" aria-hidden="true">
             <svg
               viewBox="0 0 36 36"

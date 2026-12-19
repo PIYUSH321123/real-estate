@@ -27,17 +27,25 @@ const STAFF_SELECT = {
   name: true,
   email: true,
   role: true,
+  isActive: true,
+  deactivatedAt: true,
   branchId: true,
   address: true,
   createdAt: true,
 } as const;
 
 /**
- * Retrieves all staff members belonging to a company by companyId.
+ * Retrieves staff members belonging to a company by companyId (active only by default).
  */
-export async function getStaffMembersByCompanyId(companyId: string) {
+export async function getStaffMembersByCompanyId(
+  companyId: string,
+  options?: { includeInactive?: boolean }
+) {
   return await db.user.findMany({
-    where: { companyId },
+    where: {
+      companyId,
+      ...(options?.includeInactive ? {} : { isActive: true }),
+    },
     select: STAFF_SELECT,
     orderBy: { createdAt: "desc" },
   });

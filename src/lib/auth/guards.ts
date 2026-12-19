@@ -32,6 +32,7 @@ export async function requireUser(): Promise<UserSessionPayload> {
       name: true,
       email: true,
       role: true,
+      isActive: true,
       companyId: true,
       company: {
         select: {
@@ -45,6 +46,14 @@ export async function requireUser(): Promise<UserSessionPayload> {
 
   if (!user || user.companyId !== payload.companyId || !user.company) {
     throw new AuthError("UNAUTHORIZED", 401);
+  }
+
+  if (!user.isActive) {
+    throw new AuthError(
+      "Your account has been deactivated. Contact your workspace administrator.",
+      403,
+      "USER_DEACTIVATED"
+    );
   }
 
   if (user.company.status !== "Active") {

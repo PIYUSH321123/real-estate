@@ -15,7 +15,9 @@ import { checkLoginRateLimit, getActionClientIp } from "@/lib/rate-limit";
 export async function GET() {
   const user = await getUserSession();
   if (!user) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+    const res = NextResponse.json({ authenticated: false }, { status: 401 });
+    res.cookies.delete("session");
+    return res;
   }
 
   return NextResponse.json({
@@ -86,6 +88,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: "Invalid email or password." },
         { status: 401 }
+      );
+    }
+
+    if (!dbUser.isActive) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "USER_DEACTIVATED",
+          error: "Your account has been deactivated. Contact your workspace administrator.",
+        },
+        { status: 403 }
       );
     }
 

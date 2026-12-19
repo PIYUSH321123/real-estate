@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Contact, Lead } from "@/types/real-estate";
 import { formatPhoneDisplay } from "@/lib/utils/phone-normalize";
+import { SITE_CONFIG } from "@/config/site-config";
 
 interface DuplicateWarningDialogProps {
   open: boolean;
@@ -68,7 +69,7 @@ export function DuplicateWarningDialog({
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs text-[#5B6B65]">
-            A client with this phone number already exists in Gharsetu CRM.
+            A client with this phone number already exists in {SITE_CONFIG.brandName}.
           </DialogDescription>
         </DialogHeader>
 

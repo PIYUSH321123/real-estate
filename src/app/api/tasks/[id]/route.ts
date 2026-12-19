@@ -178,6 +178,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         const matched = await db.user.findFirst({
           where: {
             companyId: ctx.companyId,
+            isActive: true,
             name: { equals: agentName!, mode: "insensitive" },
           },
           select: { id: true },

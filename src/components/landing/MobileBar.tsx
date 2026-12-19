@@ -9,16 +9,16 @@ export function MobileBar() {
       <a
         className="gh-btn gh-btn-ghost"
         href={`tel:${SITE_CONFIG.primaryPhone}`}
-        aria-label={`Call Gharsetu Realty at ${SITE_CONFIG.primaryPhoneDisplay}`}
+        aria-label={`Call ${SITE_CONFIG.brandName} at ${SITE_CONFIG.primaryPhoneDisplay}`}
       >
         Call
       </a>
       <a
         className="gh-btn gh-btn-wa"
-        href={`https://wa.me/${SITE_CONFIG.whatsappPhone}?text=Hi%20Gharsetu%20Realty!%20I%20would%20like%20to%20book%20a%20site%20visit.`}
+        href={`https://wa.me/${SITE_CONFIG.whatsappPhone}?text=${encodeURIComponent(`Hi ${SITE_CONFIG.brandName}! I would like to book a site visit.`)}`}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Message Gharsetu Realty on WhatsApp"
+        aria-label={`Message ${SITE_CONFIG.brandName} on WhatsApp`}
       >
         WhatsApp
       </a>

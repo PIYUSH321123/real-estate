@@ -1,19 +1,19 @@
 "use client"
 
 import * as React from "react"
-import { useRouter, usePathname } from "next/navigation"
+import { usePathname } from "next/navigation"
 import { Loader2, Menu, ShieldAlert } from "lucide-react"
 
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/app/(crm)/_navigation/app-sidebar"
 import { setActiveAgentSession } from "@/hooks/use-active-agent"
+import { SITE_CONFIG } from "@/config/site-config"
 
 export default function CrmWorkspaceLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const router = useRouter()
   const pathname = usePathname()
 
   const [authChecked, setAuthChecked] = React.useState(false)
@@ -57,13 +57,14 @@ export default function CrmWorkspaceLayout({
         if (active) {
           setIsAuthenticated(false)
           setAuthChecked(true)
-          router.replace(`/login?redirect=${encodeURIComponent(pathname || "/dashboard")}`)
+          const target = `/login?reauth=1&redirect=${encodeURIComponent(pathname || "/dashboard")}`
+          window.location.replace(target)
         }
       } catch {
         if (active) {
           setIsAuthenticated(false)
           setAuthChecked(true)
-          router.replace("/login")
+          window.location.replace("/login?reauth=1")
         }
       }
     }
@@ -72,7 +73,7 @@ export default function CrmWorkspaceLayout({
     return () => {
       active = false
     }
-  }, [router, pathname])
+  }, [pathname])
 
   if (!authChecked) {
     return (
@@ -84,13 +85,20 @@ export default function CrmWorkspaceLayout({
   }
 
   if (!isAuthenticated) {
+    const loginHref = `/login?reauth=1&redirect=${encodeURIComponent(pathname || "/dashboard")}`
     return (
       <div className="min-h-screen bg-[#0F2F2A] text-white flex flex-col items-center justify-center p-6 text-center select-none">
         <ShieldAlert className="size-10 text-amber-400 mb-3" />
         <div className="font-bold text-base">Authentication Required</div>
         <p className="text-xs text-[#A7D7CD] mt-1 max-w-sm">
-          Please sign in to access your Real Estate CRM workspace. Redirecting...
+          Please sign in to access your {SITE_CONFIG.brandName} workspace. Redirecting...
         </p>
+        <a
+          href={loginHref}
+          className="mt-4 inline-flex items-center px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#0D655E] text-white text-xs font-semibold transition-colors"
+        >
+          Go to Sign In
+        </a>
       </div>
     )
   }

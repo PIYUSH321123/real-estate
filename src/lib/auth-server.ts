@@ -161,6 +161,7 @@ export async function getUserSession(): Promise<UserSessionPayload | null> {
         name: true,
         email: true,
         role: true,
+        isActive: true,
         companyId: true,
         company: {
           select: {
@@ -174,6 +175,7 @@ export async function getUserSession(): Promise<UserSessionPayload | null> {
 
     if (
       !user ||
+      !user.isActive ||
       user.companyId !== payload.companyId ||
       !user.company ||
       user.company.status !== "Active"

@@ -307,7 +307,8 @@ export function CreateProjectDialog() {
                   <Input
                     id="adminPassword"
                     type="password"
-                    placeholder="Min 6 characters"
+                    minLength={8}
+                    placeholder="Min 8 characters"
                     value={formData.adminPassword}
                     onChange={(e) => setFormData({ ...formData, adminPassword: e.target.value })}
                     required

@@ -60,7 +60,11 @@ export async function assertPropertyInCompany(propertyId: string, companyId: str
  * Verifies a User exists inside `companyId`.
  * Throws 404 NotFoundError if missing.
  */
-export async function assertUserInCompany(userId: string, companyId: string) {
+export async function assertUserInCompany(
+  userId: string,
+  companyId: string,
+  options?: { allowInactive?: boolean }
+) {
   if (!userId || !companyId) {
     throw new NotFoundError("User not found");
   }
@@ -71,12 +75,16 @@ export async function assertUserInCompany(userId: string, companyId: string) {
       name: true,
       email: true,
       role: true,
+      isActive: true,
       companyId: true,
       company: { select: { id: true, status: true } },
     },
   });
   if (!user || user.company.status !== "Active") {
     throw new NotFoundError("User not found");
+  }
+  if (!options?.allowInactive && !user.isActive) {
+    throw new NotFoundError("Target user is deactivated or unavailable");
   }
   return user;
 }

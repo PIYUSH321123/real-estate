@@ -1,16 +1,47 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Bot, Mic, Send, Sparkles, Square, User, Volume2, VolumeX } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  CheckCircle2,
+  Download,
+  FileText,
+  Info,
+  Mic,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+  User,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { EmptyState } from "@/components/ai-voice/EmptyState";
+import { computeScoreBreakdown } from "@/lib/ai-voice/defaults";
+
+export interface RealLeadOption {
+  id: string;
+  name: string;
+  propertyName: string;
+  status: string;
+}
 
 export interface SimulatorTurn {
   speaker: "ai" | "user";
   text: string;
   time: string;
+  latencySeconds?: number;
 }
 
 export interface SimulatorExtractedProfile {
@@ -28,6 +59,7 @@ interface TranscriptViewProps {
   dialogueHistory: SimulatorTurn[];
   simulating: boolean;
   simError: string | null;
+  ttsWarning?: string | null;
   providerMode: string | null;
   extractedEntities: SimulatorExtractedProfile;
   simTestInput: string;
@@ -40,6 +72,14 @@ interface TranscriptViewProps {
   onToggleAutoSpeak?: () => void;
   onToggleRecord?: () => void;
   onSpeakText?: (text: string) => void;
+  onClearConversation?: () => void;
+  language?: string;
+  extractedSiteVisitSlot?: string;
+  realLeads?: RealLeadOption[];
+  loadingLeads?: boolean;
+  selectedTestLeadId?: string;
+  onSelectTestLead?: (leadId: string) => void;
+  renderedGreeting?: string;
 }
 
 const QUICK_PRESETS = [
@@ -53,6 +93,7 @@ export function TranscriptView({
   dialogueHistory,
   simulating,
   simError,
+  ttsWarning = null,
   providerMode,
   extractedEntities,
   simTestInput,
@@ -65,9 +106,83 @@ export function TranscriptView({
   onToggleAutoSpeak,
   onToggleRecord,
   onSpeakText,
+  onClearConversation,
+  language = "Hindi",
+  extractedSiteVisitSlot,
+  realLeads = [],
+  loadingLeads = false,
+  selectedTestLeadId = "",
+  onSelectTestLead,
+  renderedGreeting = "",
 }: TranscriptViewProps) {
+  const [scorePopoverOpen, setScorePopoverOpen] = React.useState(false);
+
   const heatLabel =
     extractedEntities.score >= 70 ? "Hot" : extractedEntities.score >= 40 ? "Warm" : "Cold";
+
+  const scoreBreakdown = React.useMemo(
+    () =>
+      computeScoreBreakdown({
+        ...extractedEntities,
+        siteVisitSlot: extractedSiteVisitSlot,
+      }),
+    [extractedEntities, extractedSiteVisitSlot]
+  );
+
+  const selectedLead = realLeads.find((l) => l.id === selectedTestLeadId) || null;
+
+  const buildTranscriptLines = () => {
+    const header = [
+      "AI Voice Qualification Transcript",
+      `Persona: ${personaName} (${language})`,
+      `Test Lead: ${selectedLead ? `${selectedLead.name} — ${selectedLead.propertyName}` : "Generic Buyer"}`,
+      `Score: ${extractedEntities.score}/100 (${heatLabel})`,
+      `Extracted Profile: BHK=${extractedEntities.bhk}, Locality=${extractedEntities.locality}, Budget=${extractedEntities.budget}, Purpose=${extractedEntities.purpose}, Financing=${extractedEntities.loanNeeded}, Timeline=${extractedEntities.timeline}`,
+      "---",
+    ];
+    const turns = dialogueHistory.map(
+      (t) =>
+        `[${t.time}] ${t.speaker === "ai" ? `${personaName} (AI)` : "Buyer"}: ${t.text}${
+          typeof t.latencySeconds === "number" ? ` (Replied in ${t.latencySeconds.toFixed(1)}s)` : ""
+        }`
+    );
+    return [...header, ...turns].join("\n");
+  };
+
+  const handleDownloadTxt = () => {
+    if (dialogueHistory.length === 0) return;
+    const content = buildTranscriptLines();
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ai-voice-transcript-${Date.now()}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadPdf = () => {
+    if (dialogueHistory.length === 0) return;
+    const printWin = window.open("", "_blank", "noopener,noreferrer");
+    if (!printWin) return;
+    const doc = printWin.document;
+    const titleEl = doc.createElement("title");
+    titleEl.textContent = "AI Voice Qualification Transcript";
+    doc.head.appendChild(titleEl);
+
+    const styleEl = doc.createElement("style");
+    styleEl.textContent =
+      "body{font-family:system-ui,-apple-system,sans-serif;padding:32px;color:#14211C;line-height:1.5;}pre{white-space:pre-wrap;font-family:inherit;font-size:13px;}";
+    doc.head.appendChild(styleEl);
+
+    const pre = doc.createElement("pre");
+    pre.textContent = buildTranscriptLines();
+    doc.body.appendChild(pre);
+    printWin.focus();
+    printWin.print();
+  };
 
   return (
     <div className="lg:col-span-5 flex flex-col gap-6">
@@ -81,7 +196,7 @@ export function TranscriptView({
                 Live Script &amp; Voice Simulator
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {onToggleAutoSpeak && (
                 <button
                   type="button"
@@ -97,6 +212,44 @@ export function TranscriptView({
                   <span>{speaking ? "Speaking..." : autoSpeak ? "TTS On" : "TTS Muted"}</span>
                 </button>
               )}
+              {dialogueHistory.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTxt}
+                    title="Download transcript as TXT"
+                    className="text-[10px] font-bold text-[#14211C] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-full hover:border-[#0F766E] flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="size-3" />
+                    <span>TXT</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    title="Print / Save transcript as PDF"
+                    className="text-[10px] font-bold text-[#14211C] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-full hover:border-[#0F766E] flex items-center gap-1 cursor-pointer"
+                  >
+                    <FileText className="size-3" />
+                    <span>PDF</span>
+                  </button>
+                </>
+              )}
+              {onClearConversation && (
+                <button
+                  type="button"
+                  onClick={onClearConversation}
+                  disabled={
+                    simulating ||
+                    transcribing ||
+                    (dialogueHistory.length === 0 && extractedEntities.score === 0)
+                  }
+                  title="Clear conversation and reset extracted profile"
+                  className="text-[10px] font-bold text-[#5B6B65] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-full hover:text-[#14211C] hover:border-[#CCD4CE] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="size-3" />
+                  <span>Restart</span>
+                </button>
+              )}
               {providerMode && (
                 <span className="text-[10px] font-bold text-[#5B6B65] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-full">
                   {providerMode}
@@ -107,6 +260,44 @@ export function TranscriptView({
               </span>
             </div>
           </div>
+
+          {/* Test With a Real Lead */}
+          {onSelectTestLead && (
+            <div className="mt-3 p-3 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#14211C]">
+                  Test with a real lead
+                </span>
+                <span className="text-[10px] text-[#5B6B65]">
+                  Fills &#123;lead_name&#125; &amp; &#123;property_name&#125;
+                </span>
+              </div>
+              <Select
+                value={selectedTestLeadId || "__generic__"}
+                onValueChange={(val) => onSelectTestLead(val === "__generic__" ? "" : val)}
+                disabled={loadingLeads}
+              >
+                <SelectTrigger className="h-8 text-xs bg-white">
+                  <SelectValue
+                    placeholder={loadingLeads ? "Loading tenant leads..." : "Select CRM lead"}
+                  />
+                </SelectTrigger>
+                <SelectContent className="bg-white max-h-56">
+                  <SelectItem value="__generic__">Generic Buyer (Default Preview)</SelectItem>
+                  {realLeads.map((lead) => (
+                    <SelectItem key={lead.id} value={lead.id}>
+                      {lead.name} — {lead.propertyName} ({lead.status})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {renderedGreeting && (
+                <div className="text-[11px] text-[#0F766E] bg-white border border-[#E3E7E4] rounded-lg p-2 italic leading-relaxed">
+                  &ldquo;{renderedGreeting}&rdquo;
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Chat Stream */}
           <div className="my-4 space-y-3 max-h-[300px] overflow-y-auto pr-1">
@@ -153,14 +344,25 @@ export function TranscriptView({
                   >
                     {msg.text}
                   </div>
+                  {msg.speaker === "ai" && typeof msg.latencySeconds === "number" && (
+                    <span className="text-[10px] text-[#5B6B65] mt-0.5">
+                      Replied in {msg.latencySeconds.toFixed(1)}s
+                    </span>
+                  )}
                 </div>
               ))
             )}
 
             {simulating && (
-              <div className="flex items-center gap-2 text-xs text-[#0F766E] italic">
-                <Sparkles className="size-3.5 animate-spin" />
-                <span>{personaName} is speaking...</span>
+              <div className="flex flex-col items-start">
+                <div className="flex items-center gap-1.5 mb-0.5 text-[10px] text-[#5B6B65]">
+                  <Bot className="size-3 text-[#0F766E]" />
+                  <span className="font-bold text-[#0F766E]">{personaName} (AI)</span>
+                </div>
+                <div className="text-xs p-3 rounded-2xl rounded-tl-xs bg-[#E3F2EF] text-[#0F766E] italic flex items-center gap-2">
+                  <Sparkles className="size-3.5 animate-spin" />
+                  <span>AI is thinking...</span>
+                </div>
               </div>
             )}
           </div>
@@ -172,16 +374,73 @@ export function TranscriptView({
             </div>
           )}
 
+          {ttsWarning && (
+            <div className="mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+              <AlertCircle className="size-4 shrink-0 text-amber-600" />
+              <span>{ttsWarning}</span>
+            </div>
+          )}
+
           {/* Extracted Parameter Inspector */}
           <div className="p-3.5 rounded-xl bg-[#F6F7F5] border border-[#E3E7E4] space-y-2 mb-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between relative">
               <span className="text-[11px] font-bold text-[#14211C] uppercase tracking-wider flex items-center gap-1">
                 <Sparkles className="size-3 text-[#0F766E]" />
                 Extracted Buyer Profile (Live)
               </span>
-              <span className="text-xs font-black text-[#0F766E] bg-white px-2 py-0.5 rounded-md border border-[#E3E7E4]">
-                Score: {extractedEntities.score}/100 ({heatLabel})
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-black text-[#0F766E] bg-white px-2 py-0.5 rounded-md border border-[#E3E7E4]">
+                  Score: {extractedEntities.score}/100 ({heatLabel})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setScorePopoverOpen((prev) => !prev)}
+                  aria-label="Explain qualification score"
+                  title="View score breakdown"
+                  className="p-1 rounded-md bg-white border border-[#E3E7E4] text-[#5B6B65] hover:text-[#0F766E] hover:border-[#0F766E] cursor-pointer"
+                >
+                  <Info className="size-3.5" />
+                </button>
+              </div>
+
+              {scorePopoverOpen && (
+                <div className="absolute right-0 top-7 z-20 w-72 rounded-xl bg-white border border-[#E3E7E4] shadow-lg p-3 text-[11px] space-y-1.5">
+                  <div className="flex items-center justify-between font-bold text-[#14211C] border-b border-[#EEF1EF] pb-1">
+                    <span>Score Breakdown</span>
+                    <button
+                      type="button"
+                      onClick={() => setScorePopoverOpen(false)}
+                      className="text-[10px] text-[#5B6B65] hover:text-[#14211C]"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  {scoreBreakdown.factors.map((f, idx) => (
+                    <div
+                      key={idx}
+                      className={`flex items-center justify-between ${
+                        f.matched ? "text-[#0F766E] font-semibold" : "text-[#94A3B8]"
+                      }`}
+                    >
+                      <span className="flex items-center gap-1">
+                        <CheckCircle2 className="size-3 shrink-0" />
+                        {f.label}
+                      </span>
+                      <span>{f.matched ? `+${f.points}` : `+0 / ${f.points}`}</span>
+                    </div>
+                  ))}
+                  {scoreBreakdown.llmAdjustedDelta !== 0 && (
+                    <div className="flex items-center justify-between text-[#14211C] pt-1 border-t border-[#EEF1EF]">
+                      <span>AI model adjustment</span>
+                      <span>
+                        {scoreBreakdown.llmAdjustedDelta > 0
+                          ? `+${scoreBreakdown.llmAdjustedDelta}`
+                          : scoreBreakdown.llmAdjustedDelta}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -222,32 +481,45 @@ export function TranscriptView({
                 variant="outline"
                 onClick={onToggleRecord}
                 disabled={simulating || transcribing}
-                title={recording ? "Stop voice recording" : "Speak buyer response (Deepgram STT)"}
-                className={`h-9 px-3 shrink-0 text-xs font-bold ${
+                title={
+                  transcribing
+                    ? "Transcribing speech"
+                    : recording
+                    ? "Stop listening"
+                    : "Speak buyer response (Deepgram STT)"
+                }
+                className={`h-9 px-3 shrink-0 text-xs font-bold flex items-center gap-1.5 ${
                   recording
                     ? "bg-red-50 border-red-300 text-red-700 hover:bg-red-100"
                     : "bg-white border-[#CCD4CE] text-[#14211C]"
                 }`}
               >
                 {recording ? <Square className="size-3.5" /> : <Mic className="size-3.5" />}
+                {recording && <span>Listening...</span>}
+                {transcribing && !recording && <span>Transcribing...</span>}
               </Button>
             )}
             <Input
               value={simTestInput}
               onChange={(e) => onChangeInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && onSendTurn()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !simulating && !recording && !transcribing) {
+                  onSendTurn();
+                }
+              }}
+              disabled={simulating || transcribing}
               placeholder={
                 transcribing
-                  ? "Transcribing speech with Deepgram..."
+                  ? "Transcribing speech..."
                   : recording
-                  ? "Recording... click Stop when done"
+                  ? "Listening... click stop when finished"
                   : "Type buyer response (e.g. 'Can we do Saturday 4pm?')..."
               }
               className="h-9 text-xs bg-white"
             />
             <Button
               onClick={onSendTurn}
-              disabled={simulating || recording || transcribing}
+              disabled={simulating || recording || transcribing || !simTestInput.trim()}
               className="bg-[#0F766E] hover:bg-[#0d655e] text-white text-xs font-bold h-9 px-3 shrink-0"
             >
               <Send className="size-3.5" />
@@ -259,8 +531,9 @@ export function TranscriptView({
               <button
                 key={idx}
                 type="button"
+                disabled={simulating || recording || transcribing}
                 onClick={() => onChangeInput(preset)}
-                className="text-[10px] text-[#5B6B65] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-lg hover:border-[#0F766E] transition-colors"
+                className="text-[10px] text-[#5B6B65] bg-[#F6F7F5] border border-[#E3E7E4] px-2 py-0.5 rounded-lg hover:border-[#0F766E] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 + {preset}
               </button>

@@ -49,6 +49,7 @@ export async function POST(
       const matched = await db.user.findFirst({
         where: {
           companyId: ctx.companyId,
+          isActive: true,
           name: { equals: parsed.data.agentName!, mode: "insensitive" },
         },
         select: { id: true },

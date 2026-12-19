@@ -11,6 +11,7 @@ const ttsRequestSchema = z
     language: z.string().trim().max(32).optional(),
     personaId: z.string().trim().max(64).optional(),
     voiceId: z.string().trim().max(64).optional(),
+    pace: z.number().min(0.7).max(1.5).optional(),
   })
   .strict();
 
@@ -55,11 +56,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { text, language = "Hindi", voiceId } = parsed.data;
+    const { text, language = "Hindi", voiceId, pace } = parsed.data;
     const result = await tts.synthesize({
       text,
       language,
       voiceId,
+      pace,
     });
 
     return NextResponse.json({

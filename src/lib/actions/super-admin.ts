@@ -50,6 +50,13 @@ export async function toggleClinicModule(companyId: string, moduleKey: string, e
     return { success: true };
   } catch (error) {
     console.error("Failed to toggle clinic module:", error);
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "P2025") {
+      return { success: false, error: "Agency record not found." };
+    }
     return { success: false, error: "Operation failed." };
   }
 }
@@ -78,6 +85,13 @@ export async function updateClinicStatus(companyId: string, status: string) {
     return { success: true };
   } catch (error) {
     console.error("Failed to update clinic status:", error);
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "P2025") {
+      return { success: false, error: "Agency record not found." };
+    }
     return { success: false, error: "Operation failed." };
   }
 }

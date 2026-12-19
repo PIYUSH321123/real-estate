@@ -34,7 +34,14 @@ export async function createProjectAction(input: CreateProjectInput): Promise<Ac
 
   const parsed = createProjectSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, error: "Invalid project input." };
+    const fieldErrors = parsed.error.flatten().fieldErrors;
+    if (fieldErrors.adminPassword) {
+      return { success: false, error: "Initial admin password must be at least 8 characters." };
+    }
+    if (fieldErrors.email) {
+      return { success: false, error: "Please enter a valid work email address." };
+    }
+    return { success: false, error: "Invalid project input. Check all required fields." };
   }
 
   try {
@@ -54,9 +61,31 @@ export async function createProjectAction(input: CreateProjectInput): Promise<Ac
     };
   } catch (error: unknown) {
     console.error("Error creating project server action:", error);
+    const msg = error instanceof Error ? error.message : "";
+    const prismaCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+
+    if (
+      msg.includes("already exists") ||
+      msg.includes("are required") ||
+      msg.includes("not found") ||
+      msg.includes("must be at least") ||
+      msg.includes("Invalid project name")
+    ) {
+      return { success: false, error: msg };
+    }
+    if (prismaCode === "P2002") {
+      return {
+        success: false,
+        error: "A project, company, or user with that name, slug, or email already exists.",
+      };
+    }
+
     return {
       success: false,
-      error: "Operation failed.",
+      error: "Operation failed. Check server logs or verify database migrations are applied.",
     };
   }
 }

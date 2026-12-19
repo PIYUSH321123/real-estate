@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { getAdminSession } from "@/lib/auth-server"
 import { getAdminSubscriptionsData } from "@/services/super-admin.service"
+import { SITE_CONFIG } from "@/config/site-config"
 
 export const dynamic = "force-dynamic"
 
@@ -73,7 +74,7 @@ export default async function SubscriptionsPage() {
                                         : plan.priceDisplay}
                                 </p>
                                 <p className="text-xs text-slate-600 dark:text-slate-400 mb-3">
-                                    {plan.description || "Real Estate CRM multi-tenant subscription tier."}
+                                    {plan.description || `${SITE_CONFIG.brandName} multi-tenant subscription tier.`}
                                 </p>
                                 {plan.features.length > 0 && (
                                     <ul className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1 mb-4 list-disc pl-4">

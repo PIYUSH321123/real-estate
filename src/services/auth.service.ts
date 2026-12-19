@@ -253,6 +253,18 @@ export async function authenticateCompanyStaff(input: {
     throw new Error("Invalid email or password");
   }
 
+  if (!user.isActive) {
+    const err = new Error(
+      "Your account has been deactivated. Contact your workspace administrator."
+    ) as Error & {
+      statusCode?: number;
+      code?: string;
+    };
+    err.statusCode = 403;
+    err.code = "USER_DEACTIVATED";
+    throw err;
+  }
+
   if (company.status !== "Active") {
     const err = new Error("This organization workspace is suspended or inactive.") as Error & {
       statusCode?: number;

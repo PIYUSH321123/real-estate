@@ -3,6 +3,7 @@ import { z } from "zod";
 import db from "@/lib/db";
 import { handleAuthError, requireRole } from "@/lib/auth/guards";
 import { CANONICAL_ROLES, hasPermission } from "@/lib/auth/rbac";
+import { canViewFullPhoneForCompany } from "@/lib/auth/phone-mask-policy";
 import { maskPhone } from "@/lib/mask";
 import { formatRupeeShort, parseBudgetToPaise } from "@/lib/crm-db";
 import { toJsonSafe } from "@/lib/serialize";
@@ -34,7 +35,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     const canReassign = hasPermission(session.role, "leads:reassign");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
 
     const rawBody = await req.json().catch(() => null);
     const parsed = CreateLeadSchema.safeParse(rawBody);
@@ -67,6 +68,7 @@ export async function POST(req: NextRequest) {
       const targetUser = await db.user.findFirst({
         where: {
           companyId: session.companyId,
+          isActive: true,
           ...(data.assignedAgentId
             ? { id: data.assignedAgentId }
             : { name: data.assignedAgent }),
@@ -166,7 +168,7 @@ export async function GET(req: NextRequest) {
     const canViewAll =
       hasPermission(session.role, "leads:view_all") ||
       hasPermission(session.role, "leads:view_team");
-    const canViewFullPhone = hasPermission(session.role, "phone:view_full");
+    const canViewFullPhone = await canViewFullPhoneForCompany(session.companyId, session.role);
     const isStaff = !canViewAll;
     const { searchParams } = new URL(req.url);
 

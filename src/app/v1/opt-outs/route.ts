@@ -10,6 +10,7 @@ import {
   handleTenantGuardError,
   requireAnyPermission,
 } from "@/lib/tenant-guard";
+import { checkScopedRateLimit } from "@/lib/rate-limit";
 
 const OptOutSchema = z
   .object({
@@ -31,6 +32,19 @@ export async function POST(req: NextRequest) {
     }
     requireAnyPermission(ctx, ["compliance:manage", "leads:edit", "leads:create"]);
 
+    const rate = await checkScopedRateLimit({
+      scope: "opt_out_create",
+      key: `${ctx.companyId}:${ctx.userId}`,
+      maxAttempts: 30,
+      windowMinutes: 10,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many opt-out requests. Please wait before trying again." },
+        { status: 429 }
+      );
+    }
+
     const rawBody = await req.json().catch(() => null);
     const parsed = OptOutSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -48,6 +62,12 @@ export async function POST(req: NextRequest) {
     }
 
     const phoneE164 = toE164(resolvedPhone);
+    if (!/^\+[1-9]\d{9,14}$/.test(phoneE164)) {
+      return NextResponse.json(
+        { error: "Invalid phone number. Provide a 10-digit mobile or valid E.164 number." },
+        { status: 400 }
+      );
+    }
 
     const optOut = await db.$transaction(async (tx) => {
       const created = await tx.optOut.create({

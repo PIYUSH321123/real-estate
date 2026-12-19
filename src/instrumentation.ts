@@ -7,6 +7,13 @@ export async function register() {
     const { validateEnv } = await import("@/lib/env");
     validateEnv();
 
+    if (process.env.NODE_ENV !== "production") {
+      const { getAiVoiceProviderConfig } = await import(
+        "@/lib/services/ai-voice-qualification"
+      );
+      getAiVoiceProviderConfig();
+    }
+
     const { bootstrapSuperAdmin } = await import("@/lib/bootstrap");
     await bootstrapSuperAdmin();
   }

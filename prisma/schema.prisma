@@ -8,15 +8,16 @@ datasource db {
 }
 
 model PlatformUser {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  roleId    String
-  role      PlatformRole @relation(fields: [roleId], references: [id])
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String       @id @default(uuid())
+  name              String
+  email             String       @unique
+  password          String
+  roleId            String
+  role              PlatformRole @relation(fields: [roleId], references: [id])
+  isActive          Boolean      @default(true)
+  verifiedCompanies Company[]    @relation("CompanyPartnerVerifier")
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 }
 
 model PlatformRole {
@@ -64,6 +65,9 @@ model Company {
   subscriptionPlan        SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id], onDelete: Cascade)
   subscriptionRenewalDate DateTime?
   reraId                  String?
+  verifiedAt              DateTime?
+  verifiedById            String?
+  verifiedBy              PlatformUser? @relation("CompanyPartnerVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -92,13 +96,18 @@ model Company {
   auditLogs        AuditLog[]
   followUpTasks    FollowUpTask[]
   notifications    Notification[]
-  coBrokingListings CoBrokingListing[]
-  loanApplications LoanApplication[]
+  coBrokingListings  CoBrokingListing[]
+  coBrokingOwnedReqs CoBrokingRequest[] @relation("CoBrokingOwnerCompany")
+  coBrokingSentReqs  CoBrokingRequest[] @relation("CoBrokingRequesterCompany")
+  loanApplications   LoanApplication[]
   documentRecords  DocumentRecord[]
+  documentUploadTokens DocumentUploadToken[]
   referrals        Referral[]
   callLogs         CallLog[]
   whatsappMessages WhatsAppMessage[]
   numberRoutes     NumberRoute[]
+  aiVoiceSettings  AiVoiceSettings?
+  partnerBankRates PartnerBankRate[]
 }
 
 model User {
@@ -109,7 +118,9 @@ model User {
   name      String
   email     String   @unique
   password  String
-  role      UserRole
+  role             UserRole
+  isActive         Boolean   @default(true)
+  deactivatedAt    DateTime?
   branchId         String?
   branch           Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   address          String?
@@ -123,13 +134,18 @@ model User {
   createdCampaigns    Campaign[]  @relation("CampaignCreator")
   assignedLeads       Lead[]      @relation("AssignedTherapist")
   assignedPatients    Patient[]   @relation("PatientTherapist")
-  assignedSiteVisits  SiteVisit[] @relation("AssignedAgentVisits")
+  assignedSiteVisits  SiteVisit[]      @relation("AssignedAgentVisits")
+  assignedDeals       Deal[]           @relation("AgentDeals")
+  verifiedDocuments     DocumentRecord[]   @relation("VerifiedDocuments")
+  coBrokingAgreements   CoBrokingListing[] @relation("CoBrokingAgreementUpdater")
+  coBrokingResponses    CoBrokingRequest[] @relation("CoBrokingRequestResponder")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([companyId])
   @@index([companyId, role])
+  @@index([companyId, isActive])
 }
 
 model Branch {
@@ -345,6 +361,8 @@ model Lead {
   
   contactId           String?
   contact             Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  referralId          String?
+  referral            Referral?      @relation(fields: [referralId], references: [id], onDelete: SetNull)
   
   siteVisits          SiteVisit[]
   deals               Deal[]
@@ -355,6 +373,8 @@ model Lead {
   loanApplications    LoanApplication[]
   callLogs            CallLog[]
   whatsappMessages    WhatsAppMessage[]
+  documentRecords     DocumentRecord[]     @relation("LeadDocuments")
+  documentUploadTokens DocumentUploadToken[] @relation("LeadUploadTokens")
 
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
@@ -364,6 +384,7 @@ model Lead {
   @@index([companyId, status])
   @@index([companyId, createdAt])
   @@index([companyId, assignedTherapistId])
+  @@index([companyId, referralId])
 }
 
 model Contact {
@@ -419,8 +440,10 @@ model Property {
   furnishing     String?
   isShared       Boolean     @default(false)
   coBrokeSplit   String?
-  siteVisits     SiteVisit[]
-  createdAt      DateTime    @default(now())
+  siteVisits        SiteVisit[]
+  deals             Deal[]
+  coBrokingListings CoBrokingListing[]
+  createdAt         DateTime           @default(now())
   updatedAt      DateTime    @updatedAt
 
   @@index([companyId])
@@ -459,25 +482,40 @@ model Deal {
   id             String   @id @default(uuid())
   companyId      String
   company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  leadId         String
-  lead           Lead     @relation(fields: [leadId], references: [id])
-  dealValuePaise BigInt
-  brokeragePaise BigInt
-  propertyTitle  String?
-  locality       String?
-  builder        String?
-  commissionRate Float?   @default(2.0)
-  dueDate        String?
-  agentName      String?
-  agentSplit     String?
-  status         String   @default("RECEIVED")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  leadId           String
+  lead             Lead      @relation(fields: [leadId], references: [id])
+  propertyId       String?
+  property         Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  agentId          String?
+  agent            User?     @relation("AgentDeals", fields: [agentId], references: [id], onDelete: Restrict)
+  dealValuePaise   BigInt
+  brokeragePaise   BigInt
+  propertyTitle    String?
+  locality         String?
+  builder          String?
+  commissionRate   Float?    @default(2.0)
+  agentSplitPct    Decimal?  @db.Decimal(5, 2)
+  agentSplitAmount Decimal?  @db.Decimal(14, 2)
+  gstRatePct       Decimal?  @db.Decimal(5, 2)
+  gstAmount        Decimal?  @db.Decimal(14, 2)
+  tdsRatePct       Decimal?  @db.Decimal(5, 2)
+  tdsAmount        Decimal?  @db.Decimal(14, 2)
+  netPayableAmount Decimal?  @db.Decimal(14, 2)
+  dueDate          String?
+  invoicedAt       DateTime?
+  receivedAt       DateTime?
+  agentName        String?
+  agentSplit       String?
+  status           String    @default("RECEIVED")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([companyId])
   @@index([companyId, status])
   @@index([companyId, leadId])
   @@index([companyId, createdAt])
+  @@index([companyId, agentId])
+  @@index([companyId, propertyId])
 }
 
 model ComplianceLog {
@@ -653,17 +691,39 @@ model ExercisePrescription {
 }
 
 model CompanyAccessConfig {
-  id                 String   @id @default(uuid())
-  companyId          String   @unique
-  company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  marketing          Boolean  @default(false)
-  appointments       Boolean  @default(false)
-  billing            Boolean  @default(false)
-  patientManagement  Boolean  @default(false)
-  leadManagement     Boolean  @default(false)
-  activityManagement Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                   String   @id @default(uuid())
+  companyId            String   @unique
+  company              Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  marketing            Boolean  @default(false)
+  appointments         Boolean  @default(false)
+  billing              Boolean  @default(false)
+  patientManagement    Boolean  @default(false)
+  leadManagement       Boolean  @default(false)
+  activityManagement   Boolean  @default(false)
+  maskTelecallerPhones Boolean  @default(true)
+  referralConfig       Json?
+  agencyProfile        Json?
+  taxConfig            Json?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model AiVoiceSettings {
+  id               String   @id @default(uuid())
+  companyId        String   @unique
+  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  greetingScript   String
+  objectionNotes   String
+  qualifyBhk       Boolean  @default(true)
+  qualifyBudget    Boolean  @default(true)
+  qualifyPurpose   Boolean  @default(true)
+  qualifyTimeline  Boolean  @default(true)
+  qualifyFinancing Boolean  @default(true)
+  qualifySiteVisit Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([companyId])
 }
 
 model FollowUpTask {
@@ -721,23 +781,57 @@ model Notification {
 }
 
 model CoBrokingListing {
-  id              String   @id @default(uuid())
-  companyId       String
-  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  title           String
-  locality        String
-  sharedByAgent   String
-  type            String   @default("Apartment")
-  priceDisplay    String
-  commissionSplit String   @default("50/50")
-  status          String   @default("Available")
-  agreementStatus String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                   String             @id @default(uuid())
+  companyId            String
+  company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  propertyId           String?
+  property             Property?          @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  title                String
+  locality             String
+  sharedByAgent        String
+  type                 String             @default("Apartment")
+  priceDisplay         String
+  askingPriceRupees    Decimal?           @db.Decimal(14, 2)
+  commissionSplit      String             @default("50/50")
+  ownerSplitPct        Decimal?           @db.Decimal(5, 2)
+  partnerSplitPct      Decimal?           @db.Decimal(5, 2)
+  visibility           String?
+  validUntil           DateTime?
+  status               String             @default("Available")
+  agreementStatus      String?
+  agreementUpdatedById String?
+  agreementUpdatedBy   User?              @relation("CoBrokingAgreementUpdater", fields: [agreementUpdatedById], references: [id], onDelete: Restrict)
+  agreementUpdatedAt   DateTime?
+  agreementHistory     Json?
+  requests             CoBrokingRequest[]
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   @@index([companyId])
   @@index([companyId, status])
   @@index([companyId, createdAt])
+  @@index([companyId, propertyId])
+}
+
+model CoBrokingRequest {
+  id                 String           @id @default(uuid())
+  listingId          String
+  listing            CoBrokingListing @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  requesterCompanyId String
+  requesterCompany   Company          @relation("CoBrokingRequesterCompany", fields: [requesterCompanyId], references: [id], onDelete: Restrict)
+  ownerCompanyId     String
+  ownerCompany       Company          @relation("CoBrokingOwnerCompany", fields: [ownerCompanyId], references: [id], onDelete: Restrict)
+  status             String           @default("Pending")
+  message            String?
+  respondedById      String?
+  respondedBy        User?            @relation("CoBrokingRequestResponder", fields: [respondedById], references: [id], onDelete: Restrict)
+  respondedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  @@unique([listingId, requesterCompanyId])
+  @@index([ownerCompanyId, status])
+  @@index([requesterCompanyId, status])
 }
 
 model LoanApplication {
@@ -764,39 +858,106 @@ model LoanApplication {
   @@index([companyId, createdAt])
 }
 
+model PartnerBankRate {
+  id               String   @id @default(uuid())
+  companyId        String
+  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lenderName       String
+  interestRatePct  Decimal  @db.Decimal(5, 2)
+  processingFeePct Decimal? @db.Decimal(5, 2)
+  effectiveFrom    DateTime @default(now())
+  isActive         Boolean  @default(true)
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([companyId, lenderName])
+  @@index([companyId, isActive])
+}
+
 model DocumentRecord {
-  id          String   @id @default(uuid())
-  companyId   String
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  dealName    String
-  docTitle    String
-  status      String   @default("Draft")
-  note        String   @default("")
-  requiredFor String   @default("KYC / Agreement")
-  fileUrl     String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String                @id @default(uuid())
+  companyId         String
+  company           Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId            String?
+  lead              Lead?                 @relation("LeadDocuments", fields: [leadId], references: [id], onDelete: Restrict)
+  dealName          String
+  dealType          String?
+  docTitle          String
+  status            String                @default("Draft")
+  note              String                @default("")
+  requiredFor       String                @default("KYC / Agreement")
+  fileUrl           String?
+  storagePath       String?
+  mimeType          String?
+  fileSizeBytes     Int?
+  aadhaarLast4      String?
+  consentAcceptedAt DateTime?
+  rejectionReason   String?
+  verifiedById      String?
+  verifiedBy        User?                 @relation("VerifiedDocuments", fields: [verifiedById], references: [id], onDelete: Restrict)
+  verifiedAt        DateTime?
+  uploadTokens      DocumentUploadToken[]
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
   @@index([companyId])
   @@index([companyId, status])
   @@index([companyId, createdAt])
+  @@index([companyId, leadId])
+}
+
+model DocumentUploadToken {
+  id          String          @id @default(uuid())
+  companyId   String
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  leadId      String?
+  lead        Lead?           @relation("LeadUploadTokens", fields: [leadId], references: [id], onDelete: Restrict)
+  documentId  String?
+  document    DocumentRecord? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tokenHash   String          @unique
+  purpose     String          @default("upload")
+  expiresAt   DateTime
+  usedAt      DateTime?
+  maxUses     Int             @default(1)
+  useCount    Int             @default(0)
+  createdById String?
+  createdAt   DateTime        @default(now())
+
+  @@index([tokenHash])
+  @@index([expiresAt])
+  @@index([companyId, documentId])
 }
 
 model Referral {
-  id           String   @id @default(uuid())
-  companyId    String
-  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  referrerName String
-  relation     String
-  leadsSent    Int      @default(0)
-  closedDeals  Int      @default(0)
-  rewardAmount String   @default("₹0")
-  rewardStatus String   @default("No reward yet")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id               String    @id @default(uuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  referrerName     String
+  relation         String
+  phoneE164        String?
+  mobileMasked     String?
+  panEncrypted     String?
+  panMasked        String?
+  upiEncrypted     String?
+  upiMasked        String?
+  consentGranted   Boolean   @default(false)
+  consentAt        DateTime?
+  leadsSent        Int       @default(0)
+  closedDeals      Int       @default(0)
+  rewardAmount     String    @default("₹0")
+  rewardStatus     String    @default("No reward yet")
+  paymentReference String?
+  settledAt        DateTime?
+  settledById      String?
+  leads            Lead[]
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   @@index([companyId])
   @@index([companyId, createdAt])
+  @@index([companyId, phoneE164])
+  @@index([companyId, rewardStatus])
 }
 
 model CallLog {
